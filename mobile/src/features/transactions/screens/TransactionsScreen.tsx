@@ -128,9 +128,8 @@ export function TransactionsScreen() {
                 className="px-1 text-[11px]"
                 style={{ color: colors.muted }}
               >
-                Economia = (entradas − saídas) ÷ entradas. Aplicações não são
-                gastos; resgates só entram como renda quando não são
-                reinvestidos.
+                Economia = (entradas − saídas) ÷ entradas. Aplicações e
+                transferências ficam fora dos totais.
               </Text>
               {summary.applications > 0 || summary.redemptions > 0 ? (
                 <Text
