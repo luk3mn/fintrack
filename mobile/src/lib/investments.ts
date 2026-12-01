@@ -127,6 +127,11 @@ export function isInvestmentRedemption(transaction: TransactionText) {
   return REDEMPTION.test(flowText(transaction));
 }
 
+/** Yield is real money, but it is not an application nor a redemption. */
+export function isInvestmentYield(transaction: TransactionText) {
+  return YIELD.test(flowText(transaction));
+}
+
 export function investmentCategory(investment: Investment): InvestmentCategory {
   switch (investment.type) {
     case "MUTUAL_FUND":

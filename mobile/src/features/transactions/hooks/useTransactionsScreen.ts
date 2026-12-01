@@ -12,14 +12,19 @@ import {
   categoryLabel,
   findInternalTransferIds,
   groupByDay,
-  isInternalCardPayment,
   normalizeText,
   periodBounds,
   shiftISODate,
-  summarizeTransactions,
   type TransactionItem,
   type TransactionSection,
 } from "@/lib/transactions";
+import {
+  buildCashFlowContext,
+  classifyTransaction,
+  countsAsExpense,
+  countsAsIncome,
+  summarizeCashFlow,
+} from "@/lib/cashFlow";
 import { useTransactions } from "./useTransactions";
 
 const updatedAt = (value?: string) => {
@@ -119,6 +124,16 @@ export function useTransactionsScreen() {
     [transactionsQuery.transactions],
   );
 
+  const cashFlowContext = useMemo(
+    () =>
+      buildCashFlowContext(
+        transactionsQuery.transactions,
+        accounts,
+        internalTransferIds,
+      ),
+    [transactionsQuery.transactions, accounts, internalTransferIds],
+  );
+
   const allTransactions = useMemo<TransactionItem[]>(
     () =>
       transactionsQuery.transactions
@@ -139,21 +154,12 @@ export function useTransactionsScreen() {
               connection?.displayName ?? account?.institution ?? "Conta",
             accountName: account?.name ?? "",
             categoryLabel: categoryLabel(transaction.category),
-            isInternalTransfer:
-              internalTransferIds.has(transaction.id) ||
-              isInternalCardPayment(
-                transaction.description,
-                transaction.category,
-              ) ||
-              (account?.kind === "credit" &&
-                normalizeText(transaction.description).includes(
-                  "pagamento recebido",
-                )),
+            cashFlowKind: classifyTransaction(transaction, cashFlowContext),
           };
         }),
     [
       transactionsQuery.transactions,
-      internalTransferIds,
+      cashFlowContext,
       bounds.from,
       bounds.to,
       accountById,
@@ -172,13 +178,16 @@ export function useTransactionsScreen() {
         ) {
           return false;
         }
-        if (effectiveFilters.type !== "all" && transaction.isInternalTransfer) {
+        if (
+          effectiveFilters.type === "income" &&
+          !countsAsIncome(transaction.cashFlowKind)
+        ) {
           return false;
         }
-        if (effectiveFilters.type === "income" && transaction.amount <= 0) {
-          return false;
-        }
-        if (effectiveFilters.type === "expense" && transaction.amount >= 0) {
+        if (
+          effectiveFilters.type === "expense" &&
+          !countsAsExpense(transaction.cashFlowKind)
+        ) {
           return false;
         }
         if (!term) return true;
@@ -201,7 +210,13 @@ export function useTransactionsScreen() {
   );
 
   const summary = useMemo(
-    () => summarizeTransactions(visibleTransactions),
+    () =>
+      summarizeCashFlow(
+        visibleTransactions.map((transaction) => ({
+          transaction,
+          kind: transaction.cashFlowKind,
+        })),
+      ),
     [visibleTransactions],
   );
 

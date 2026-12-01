@@ -190,6 +190,10 @@ export function SpendingScreen() {
                     : "estabelecimentos"}
               </Text>
             </View>
+            <Text className="px-1 pt-2 text-[11px] text-muted">
+              Aplicações, resgates e transferências entre suas contas não entram
+              como gasto.
+            </Text>
           </View>
 
           <View className="pt-6">

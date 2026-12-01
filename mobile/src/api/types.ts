@@ -9,6 +9,9 @@ export type PluggyAccount = {
   balance: number;
   currencyCode: string;
   institution?: string;
+  taxNumber?: string | null;
+  owner?: string | null;
+  personType?: "PF" | "PJ";
 };
 
 export type PluggyItem = {

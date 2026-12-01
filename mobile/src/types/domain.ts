@@ -2,6 +2,8 @@ export type Cents = number;
 
 export type AccountKind = "checking" | "savings" | "credit";
 
+export type PersonType = "PF" | "PJ";
+
 export type Account = {
   id: string;
   itemId: string;
@@ -12,6 +14,9 @@ export type Account = {
   number?: string;
   balance: Cents;
   currency: string;
+  /** CPF (11 digits) or CNPJ (14 digits) informed by the bank. */
+  taxNumber?: string;
+  personType?: PersonType;
 };
 
 export type Transaction = {

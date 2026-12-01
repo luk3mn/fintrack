@@ -1,18 +1,32 @@
 import { Text, View } from "react-native";
 import { formatBRLCompact } from "@/lib/money";
-import type { TransactionTotals } from "@/lib/transactions";
+import type { CashFlowSummary } from "@/lib/cashFlow";
 import type { TransactionColors } from "../theme";
 
 type Props = {
-  summary: TransactionTotals;
+  summary: CashFlowSummary;
   colors: TransactionColors;
 };
 
+type SummaryItem = {
+  label: string;
+  value: string;
+  /** Optional supporting value shown under the main figure. */
+  hint?: string;
+};
+
 export function TransactionSummary({ summary, colors }: Props) {
-  const items = [
-    { label: "ENTRADAS", value: summary.income },
-    { label: "SAÍDAS", value: summary.expenses },
-    { label: "SALDO", value: summary.balance },
+  // Same rate used by the overview, so both screens show the same economy.
+  const savingsRate = summary.savingsRate;
+
+  const items: SummaryItem[] = [
+    { label: "ENTRADAS", value: formatBRLCompact(summary.income) },
+    { label: "SAÍDAS", value: formatBRLCompact(summary.expenses) },
+    {
+      label: "ECONOMIA",
+      value: savingsRate === undefined ? "—" : `${Math.round(savingsRate)}%`,
+      hint: formatBRLCompact(summary.balance),
+    },
   ];
 
   return (
@@ -35,8 +49,17 @@ export function TransactionSummary({ summary, colors }: Props) {
             style={{ color: colors.figure }}
             numberOfLines={1}
           >
-            {formatBRLCompact(item.value)}
+            {item.value}
           </Text>
+          {item.hint ? (
+            <Text
+              className="pt-0.5 text-[10px]"
+              style={{ color: colors.muted }}
+              numberOfLines={1}
+            >
+              {item.hint}
+            </Text>
+          ) : null}
         </View>
       ))}
     </View>

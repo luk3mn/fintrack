@@ -12,6 +12,8 @@ type Props = {
   accounts: Account[];
   connections: Connection[];
   total: Cents;
+  /** Redeemed money that was not reinvested and is part of `total`. */
+  redemptionIncome?: Cents;
   periodLabel: string;
   lastSync?: Date;
   onDismiss: () => void;
@@ -30,6 +32,7 @@ export function IncomeBreakdownSheet({
   accounts,
   connections,
   total,
+  redemptionIncome = 0,
   periodLabel,
   lastSync,
   onDismiss,
@@ -45,7 +48,7 @@ export function IncomeBreakdownSheet({
       ]),
     );
 
-    return transactions
+    const list = transactions
       .map((transaction) => {
         const account = accountById.get(transaction.accountId);
         const institution = account
@@ -70,7 +73,18 @@ export function IncomeBreakdownSheet({
         };
       })
       .sort((a, b) => b.amount - a.amount);
-  }, [transactions, accounts, connections]);
+
+    if (redemptionIncome > 0) {
+      list.push({
+        id: "redemption-income",
+        description: "Resgates não reinvestidos",
+        details: "Investimentos · dinheiro resgatado para gasto",
+        amount: redemptionIncome,
+      });
+    }
+
+    return list;
+  }, [transactions, accounts, connections, redemptionIncome]);
 
   const period = periodLabel.charAt(0) + periodLabel.slice(1).toLowerCase();
 

@@ -15,6 +15,7 @@ import {
   upsertSpendingCategoryRule,
   type SpendingCategoryRule,
 } from "@/lib/spendingRules";
+import { buildCashFlowContext, classifyTransaction } from "@/lib/cashFlow";
 import { findInternalTransferIds, shiftISODate } from "@/lib/transactions";
 
 export function useSpendingScreen() {
@@ -64,9 +65,36 @@ export function useSpendingScreen() {
     [transactionsQuery.transactions],
   );
 
+  const accounts = useMemo(
+    () => accountsQuery.data ?? [],
+    [accountsQuery.data],
+  );
+
+  const cashFlowContext = useMemo(
+    () =>
+      buildCashFlowContext(
+        transactionsQuery.transactions,
+        accounts,
+        internalIds,
+      ),
+    [transactionsQuery.transactions, accounts, internalIds],
+  );
+
+  // Only real expenses feed the spending screen. Applications, redemptions,
+  // internal transfers, company accounts and card purchases are not personal
+  // spending; the card invoice payment already represents the card spending.
+  const spendingTransactions = useMemo(
+    () =>
+      transactionsQuery.transactions.filter(
+        (transaction) =>
+          classifyTransaction(transaction, cashFlowContext) === "expense",
+      ),
+    [transactionsQuery.transactions, cashFlowContext],
+  );
+
   const categoryOptions = useMemo(() => {
     const present = spendingCategories(
-      transactionsQuery.transactions,
+      spendingTransactions,
       internalIds,
       bounds,
       rules,
@@ -76,26 +104,19 @@ export function useSpendingScreen() {
     return category && !present.includes(category)
       ? [...present, category].sort((a, b) => a.localeCompare(b, "pt-BR"))
       : present;
-  }, [transactionsQuery.transactions, internalIds, bounds, rules, category]);
+  }, [spendingTransactions, internalIds, bounds, rules, category]);
 
   const summary = useMemo(
     () =>
       summarizeSpending(
-        transactionsQuery.transactions,
+        spendingTransactions,
         internalIds,
         bounds,
         grouping,
         rules,
         category,
       ),
-    [
-      transactionsQuery.transactions,
-      internalIds,
-      bounds,
-      grouping,
-      rules,
-      category,
-    ],
+    [spendingTransactions, internalIds, bounds, grouping, rules, category],
   );
 
   // Chart data ignores the category filter: tapping a slice highlights it and
@@ -103,14 +124,14 @@ export function useSpendingScreen() {
   const allCategories = useMemo(
     () =>
       summarizeSpending(
-        transactionsQuery.transactions,
+        spendingTransactions,
         internalIds,
         bounds,
         "category",
         rules,
         null,
       ),
-    [transactionsQuery.transactions, internalIds, bounds, rules],
+    [spendingTransactions, internalIds, bounds, rules],
   );
 
   const updateRules = useCallback((next: SpendingCategoryRule[]) => {

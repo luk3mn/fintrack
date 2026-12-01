@@ -1,4 +1,5 @@
 import type { Cents, Transaction } from "@/types/domain";
+import type { CashFlowKind } from "./cashFlow";
 export { categoryLabel } from "./categories";
 
 export type PeriodKey = "current-month" | "previous-month" | "last-3-months";
@@ -9,8 +10,8 @@ export type TransactionItem = Transaction & {
   institution: string;
   accountName: string;
   categoryLabel: string;
-  /** Payment between the user's own bank account and credit card. */
-  isInternalTransfer: boolean;
+  /** How this row participates in the personal cash flow. */
+  cashFlowKind: CashFlowKind;
 };
 
 /**
@@ -39,12 +40,6 @@ export type TransactionSection = {
   label: string;
   total: Cents;
   data: TransactionItem[];
-};
-
-export type TransactionTotals = {
-  income: Cents;
-  expenses: Cents;
-  balance: Cents;
 };
 
 export const PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
@@ -326,21 +321,6 @@ export function findInternalTransferIds(
   return internal;
 }
 
-export function summarizeTransactions(
-  transactions: TransactionItem[],
-): TransactionTotals {
-  let income = 0;
-  let expenses = 0;
-
-  for (const transaction of transactions) {
-    if (transaction.isInternalTransfer) continue;
-    if (transaction.amount > 0) income += transaction.amount;
-    else expenses += -transaction.amount;
-  }
-
-  return { income, expenses, balance: income - expenses };
-}
-
 function dayLabel(date: string, today: Date) {
   const dateKey = date.slice(0, 10);
   if (dateKey === toISODate(today)) return "HOJE";
@@ -376,10 +356,17 @@ export function groupByDay(
     .map(([key, data]) => ({
       key,
       label: dayLabel(key, today),
-      total: data.reduce(
-        (sum, item) => sum + (item.isInternalTransfer ? 0 : item.amount),
-        0,
-      ),
+      total: data.reduce((sum, item) => {
+        switch (item.cashFlowKind) {
+          case "income":
+          case "companyIncome":
+          case "yield":
+          case "expense":
+            return sum + item.amount;
+          default:
+            return sum;
+        }
+      }, 0),
       data,
     }));
 }
@@ -409,7 +396,21 @@ export type TransactionIconKey =
 export function transactionIconKey(
   transaction: TransactionItem,
 ): TransactionIconKey {
-  if (transaction.isInternalTransfer) return "transfer";
+  if (
+    transaction.cashFlowKind === "internalTransfer" ||
+    transaction.cashFlowKind === "companyAccount"
+  ) {
+    return "transfer";
+  }
+  if (
+    transaction.cashFlowKind === "investmentApplication" ||
+    transaction.cashFlowKind === "investmentRedemption"
+  ) {
+    return "investment";
+  }
+  if (transaction.cashFlowKind === "yield") return "yield";
+  if (transaction.cashFlowKind === "companyIncome") return "income";
+  if (transaction.cashFlowKind === "card") return "receipt";
 
   const value = normalizeText(
     [

@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/ui/Button";
+import { formatBRLCompact } from "@/lib/money";
 import type { TransactionItem, TransactionSection } from "@/lib/transactions";
 import { TransactionRow } from "../components/TransactionRow";
 import { TransactionSearch } from "../components/TransactionSearch";
@@ -121,7 +122,30 @@ export function TransactionsScreen() {
               colors={colors}
             />
 
-            <TransactionSummary summary={summary} colors={colors} />
+            <View className="gap-2">
+              <TransactionSummary summary={summary} colors={colors} />
+              <Text
+                className="px-1 text-[11px]"
+                style={{ color: colors.muted }}
+              >
+                Economia = (entradas − saídas) ÷ entradas. Aplicações não são
+                gastos; resgates só entram como renda quando não são
+                reinvestidos.
+              </Text>
+              {summary.applications > 0 || summary.redemptions > 0 ? (
+                <Text
+                  className="px-1 text-[11px]"
+                  style={{ color: colors.muted }}
+                >
+                  Investimentos no período:{" "}
+                  {formatBRLCompact(summary.applications)} aplicados ·{" "}
+                  {formatBRLCompact(summary.redemptions)} resgatados
+                  {summary.redemptionIncome > 0
+                    ? ` · ${formatBRLCompact(summary.redemptionIncome)} resgatados para gasto`
+                    : ""}
+                </Text>
+              ) : null}
+            </View>
           </View>
         }
         ListEmptyComponent={

@@ -49,6 +49,8 @@ export function toAccount(account: PluggyAccount): Account {
     number: account.number ?? undefined,
     balance: toCents(account.balance),
     currency: account.currencyCode,
+    taxNumber: account.taxNumber ?? undefined,
+    personType: account.personType,
   };
 }
 
@@ -56,9 +58,7 @@ export function toTransaction(transaction: PluggyTransaction): Transaction {
   const cents = Math.abs(toCents(transaction.amount));
   const isDebit =
     isCardInvoicePayment(transaction.description) ||
-    (transaction.type
-      ? transaction.type === "DEBIT"
-      : transaction.amount < 0);
+    (transaction.type ? transaction.type === "DEBIT" : transaction.amount < 0);
 
   return {
     id: transaction.id,
@@ -79,8 +79,7 @@ export function toInvestment(investment: PluggyInvestment): Investment {
     type: investment.type,
     subtype: investment.subtype ?? undefined,
     issuer: investment.issuer ?? undefined,
-    institution:
-      investment.institution?.name ?? investment.issuer ?? undefined,
+    institution: investment.institution?.name ?? investment.issuer ?? undefined,
     dueDate: investment.dueDate ?? undefined,
     balance: toCents(investment.balance),
     profit:

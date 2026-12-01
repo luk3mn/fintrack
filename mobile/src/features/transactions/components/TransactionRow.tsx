@@ -1,5 +1,6 @@
 import { Text, View } from "react-native";
 import { InstitutionLogo } from "@/components/ui/InstitutionLogo";
+import { cashFlowLabel, isNeutralCashFlow } from "@/lib/cashFlow";
 import { formatBRL, formatSignedBRL } from "@/lib/money";
 import { transactionIconKey, type TransactionItem } from "@/lib/transactions";
 import { TransactionIcon } from "./TransactionIcon";
@@ -11,6 +12,8 @@ type Props = {
 };
 
 export function TransactionRow({ item, colors }: Props) {
+  const badge = cashFlowLabel(item.cashFlowKind);
+
   return (
     <View className="flex-row items-center py-4">
       <TransactionIcon
@@ -39,6 +42,7 @@ export function TransactionRow({ item, colors }: Props) {
             numberOfLines={1}
           >
             {item.institution} - {item.categoryLabel}
+            {badge ? ` · ${badge}` : ""}
           </Text>
         </View>
       </View>
@@ -47,7 +51,7 @@ export function TransactionRow({ item, colors }: Props) {
         className="pl-2 text-sm font-medium"
         style={{ color: colors.figure }}
       >
-        {item.isInternalTransfer
+        {isNeutralCashFlow(item.cashFlowKind)
           ? formatBRL(Math.abs(item.amount))
           : formatSignedBRL(item.amount)}
       </Text>

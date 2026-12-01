@@ -46,6 +46,9 @@ export function OverviewScreen() {
     incomeTransactions,
     expenses,
     savingsRate,
+    applications,
+    redemptions,
+    redemptionIncome,
     incomeDelta,
     expensesDelta,
     savingsDelta,
@@ -150,6 +153,16 @@ export function OverviewScreen() {
             />
           </View>
 
+          {applications > 0 || redemptions > 0 ? (
+            <Text className="px-1 pt-2 text-[11px] text-muted">
+              Investimentos no período: {formatBRLCompact(applications)}{" "}
+              aplicados · {formatBRLCompact(redemptions)} resgatados
+              {redemptionIncome > 0
+                ? ` · ${formatBRLCompact(redemptionIncome)} resgatados para gasto`
+                : ""}
+            </Text>
+          ) : null}
+
           <View className="pt-6">
             <SectionHeader title="Fluxo do mês" />
           </View>
@@ -200,6 +213,7 @@ export function OverviewScreen() {
         accounts={accounts}
         connections={connections}
         total={income}
+        redemptionIncome={redemptionIncome}
         periodLabel={monthLabel}
         lastSync={lastSync}
         onDismiss={() => setIncomeOpen(false)}

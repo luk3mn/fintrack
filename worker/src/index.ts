@@ -54,9 +54,7 @@ app.get("/items", async (c) => {
       const connector = item.connector?.name?.trim();
       const accountsList = accounts.results as Account[];
       const identity = connectionIdentityFromAccounts(accountsList);
-      const institution = isMeuPluggy(item)
-        ? identity.institution
-        : connector;
+      const institution = isMeuPluggy(item) ? identity.institution : connector;
 
       return {
         id: item.id,
@@ -81,12 +79,13 @@ app.get("/accounts", async (c) => {
       });
 
       const accounts = data.results as Account[];
-      const institution = connectionIdentityFromAccounts(accounts).institution;
+      const identity = connectionIdentityFromAccounts(accounts);
 
       return accounts.map((account) => ({
         ...account,
         itemId,
-        institution,
+        institution: identity.institution,
+        personType: identity.personType,
       }));
     }),
   );

@@ -7,10 +7,14 @@ import { useItems } from "@/features/accounts/hooks/useItems";
 import { categoryLabel } from "@/lib/categories";
 import { withDisplayNames } from "@/lib/connections";
 import {
-  findInternalTransferIds,
-  isInternalCardPayment,
-  shiftISODate,
-} from "@/lib/transactions";
+  buildCashFlowContext,
+  classifyCashFlow,
+  countsAsIncome,
+  summarizeCashFlow,
+  type CashFlowContext,
+  type CashFlowSummary,
+} from "@/lib/cashFlow";
+import { findInternalTransferIds, shiftISODate } from "@/lib/transactions";
 import type { CashFlowPoint } from "@/lib/spending";
 import { summarizeAccounts } from "@/lib/summary";
 import type { AccountKind, Cents, Transaction } from "@/types/domain";
@@ -21,10 +25,7 @@ export type CategoryTotal = {
   share: number;
 };
 
-export type OverviewFlows = {
-  income: Cents;
-  expenses: Cents;
-  savingsRate?: number;
+export type OverviewFlows = CashFlowSummary & {
   /** Exactly the positive transactions summed into `income`. */
   incomeTransactions: Transaction[];
 };
@@ -58,33 +59,15 @@ function boundsFor(base: Date, offset: number) {
 
 function totals(
   transactions: Transaction[],
-  internalIds: Set<string>,
+  context: CashFlowContext,
 ): OverviewFlows {
-  let income = 0;
-  let expenses = 0;
-  const incomeTransactions: Transaction[] = [];
+  const entries = classifyCashFlow(transactions, context);
+  const summary = summarizeCashFlow(entries);
+  const incomeTransactions = entries
+    .filter((entry) => countsAsIncome(entry.kind))
+    .map((entry) => entry.transaction);
 
-  for (const transaction of transactions) {
-    if (
-      internalIds.has(transaction.id) ||
-      isInternalCardPayment(transaction.description, transaction.category)
-    ) {
-      continue;
-    }
-    if (transaction.amount > 0) {
-      income += transaction.amount;
-      incomeTransactions.push(transaction);
-    } else {
-      expenses += -transaction.amount;
-    }
-  }
-
-  return {
-    income,
-    expenses,
-    savingsRate: income > 0 ? ((income - expenses) / income) * 100 : undefined,
-    incomeTransactions,
-  };
+  return { ...summary, incomeTransactions };
 }
 
 function percentChange(current: number, previous: number) {
@@ -160,8 +143,9 @@ export function useOverview() {
     );
 
     const internalIds = findInternalTransferIds(transactions);
-    const currentTotals = totals(currentTransactions, internalIds);
-    const previousTotals = totals(previousTransactions, internalIds);
+    const context = buildCashFlowContext(transactions, accounts, internalIds);
+    const currentTotals = totals(currentTransactions, context);
+    const previousTotals = totals(previousTransactions, context);
 
     const history = Array.from({ length: SPARKLINE_MONTHS }, (_, index) => {
       const offset = monthOffset - SPARKLINE_MONTHS + 1 + index;
@@ -172,7 +156,7 @@ export function useOverview() {
           transaction.date >= monthBounds.startISO &&
           transaction.date <= endISO,
       );
-      return totals(monthTransactions, internalIds);
+      return totals(monthTransactions, context);
     });
     const sparklines = {
       income: history.map((month) => month.income),
@@ -195,25 +179,26 @@ export function useOverview() {
       expenses: 0,
     }));
     const categoryTotals = new Map<string, Cents>();
+    const currentEntries = classifyCashFlow(currentTransactions, context);
 
-    for (const transaction of currentTransactions) {
-      if (
-        internalIds.has(transaction.id) ||
-        isInternalCardPayment(transaction.description, transaction.category)
-      ) {
-        continue;
-      }
-
+    for (const { transaction, kind } of currentEntries) {
       const amount = Math.abs(transaction.amount);
       if (amount === 0) continue;
 
       const bucket = buckets[bucketOf(transaction.date)];
-      if (transaction.amount > 0) {
+      const isIncome = countsAsIncome(kind) && transaction.amount > 0;
+      const isExpense =
+        kind === "expense" || (kind === "yield" && transaction.amount < 0);
+
+      if (isIncome) {
         bucket.income += amount;
         continue;
       }
+      if (!isExpense) continue;
 
       bucket.expenses += amount;
+
+      if (kind !== "expense") continue;
 
       const raw = transaction.category?.trim();
       const name = raw ? categoryLabel(raw) : "Outros";
@@ -257,6 +242,7 @@ export function useOverview() {
     };
   }, [
     transactions,
+    accounts,
     current.startISO,
     currentEnd,
     chartEndDay,
@@ -310,6 +296,10 @@ export function useOverview() {
     incomeTransactions: derived.currentTotals.incomeTransactions,
     expenses: derived.currentTotals.expenses,
     savingsRate: derived.currentTotals.savingsRate,
+    applications: derived.currentTotals.applications,
+    redemptions: derived.currentTotals.redemptions,
+    redemptionIncome: derived.currentTotals.redemptionIncome,
+    netInvested: derived.currentTotals.netInvested,
     incomeDelta: derived.incomeDelta,
     expensesDelta: derived.expensesDelta,
     savingsDelta: derived.savingsDelta,
