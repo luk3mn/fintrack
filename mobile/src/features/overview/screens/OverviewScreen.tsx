@@ -53,6 +53,7 @@ export function OverviewScreen() {
     expensesDelta,
     savingsDelta,
     flow,
+    flowGranularity,
     sparklines,
     currentBucket,
     lastSync,
@@ -61,6 +62,17 @@ export function OverviewScreen() {
     isRefetching,
     refetch,
   } = useOverview();
+
+  const savingsPlaceholder =
+    savingsRate !== undefined
+      ? undefined
+      : income <= 0 && expenses <= 0
+        ? "sem movimentação"
+        : income <= 0
+          ? "sem entradas"
+          : expenses <= 0
+            ? "sem saídas"
+            : "entradas baixas";
 
   if (isLoading) {
     return (
@@ -147,8 +159,11 @@ export function OverviewScreen() {
                 savingsRate === undefined ? "—" : `${Math.round(savingsRate)}%`
               }
               delta={savingsDelta}
+              deltaPlaceholder={savingsPlaceholder}
               deltaSuffix=" p.p."
-              sparkline={sparklines.savings}
+              sparkline={
+                savingsRate === undefined ? undefined : sparklines.savings
+              }
               sparkColor={colors.accent}
             />
           </View>
@@ -171,7 +186,7 @@ export function OverviewScreen() {
             <CashFlowChart
               data={flow}
               initialSelected={currentBucket}
-              granularity="semana"
+              granularity={flowGranularity}
               onPress={() => router.navigate("/spending")}
             />
           </View>

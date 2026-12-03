@@ -1,6 +1,9 @@
 import { Text, View } from "react-native";
-import Svg, { Circle } from "react-native-svg";
-import { useChartPalette } from "@/components/ui/ChartThemeProvider";
+import { ActivityRings } from "expo-charts";
+import {
+  ChartThemeProvider,
+  useChartPalette,
+} from "@/components/ui/ChartThemeProvider";
 import type { CashFlowSummary } from "@/lib/cashFlow";
 import { formatBRL, formatNetBRL } from "@/lib/money";
 import type { TransactionColors } from "../theme";
@@ -10,12 +13,18 @@ type Props = {
   colors: TransactionColors;
 };
 
-const RING_SIZE = 104;
-const RING_STROKE = 12;
-const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
-/** Visual breathing room between the spent and saved arcs. */
-const SEGMENT_GAP = 3;
+const RING_SIZE = 124;
+const RING_THICKNESS = 8;
+/** Visual breathing room between the three rings. */
+const RING_GAP = 3;
+const RING_COUNT = 3;
+/** Diameter of the empty space inside the rings, where the rate is printed. */
+const RING_CENTER_WIDTH =
+  RING_SIZE -
+  2 * RING_COUNT * RING_THICKNESS -
+  2 * (RING_COUNT - 1) * RING_GAP -
+  // Small inset so the text never touches the innermost ring.
+  4;
 
 /** One sentence that explains the Entradas × Saídas relationship. */
 function summaryCaption(summary: CashFlowSummary) {
@@ -88,26 +97,17 @@ export function TransactionSummary({ summary, colors }: Props) {
   const savedColor = palette[2];
 
   const { income, expenses, balance, savingsRate } = summary;
-  const hasIncome = income > 0;
 
-  // Share of the money that came in and was spent. Clamped because a period
-  // can spend more than it earned.
-  const spentFraction = hasIncome ? Math.min(expenses / income, 1) : 0;
-  const savedFraction = hasIncome ? Math.max(1 - expenses / income, 0) : 0;
-
-  const hasTwoSegments = spentFraction > 0 && savedFraction > 0;
-  const gap = hasTwoSegments ? SEGMENT_GAP : 0;
-  // The saved slice starts at 12 o'clock so the positive part is the first
-  // thing the eye finds; the spent slice fills the rest of the ring.
-  const savedLength = Math.max(savedFraction * RING_CIRCUMFERENCE - gap / 2, 0);
-  const spentLength = Math.max(spentFraction * RING_CIRCUMFERENCE - gap / 2, 0);
-  const spentRotation =
-    -90 + savedFraction * 360 + (gap / 2 / RING_CIRCUMFERENCE) * 360;
-
-  const center = RING_SIZE / 2;
   const rateLabel =
     savingsRate === undefined ? "—" : `${Math.round(savingsRate)}%`;
-  const rateCaption = savingsRate === undefined ? "sem entradas" : "economia";
+  const rateCaption =
+    savingsRate !== undefined
+      ? "economia"
+      : income <= 0
+        ? "sem entradas"
+        : expenses <= 0
+          ? "sem saídas"
+          : "entradas baixas";
   const rateColor =
     savingsRate === undefined
       ? colors.muted
@@ -116,6 +116,10 @@ export function TransactionSummary({ summary, colors }: Props) {
         : colors.foreground;
 
   const balanceColor = balance < 0 ? colors.warm : savedColor;
+
+  // All rings use the same scale so their arc lengths can be compared
+  // directly: the largest value fills its ring, the others show their share.
+  const ringMax = Math.max(income, expenses, 1);
 
   return (
     <View
@@ -133,75 +137,71 @@ export function TransactionSummary({ summary, colors }: Props) {
         >
           Resumo do período
         </Text>
-        <Text className="text-[10px]" style={{ color: colors.subtle }}>
-          composição das entradas
+        <Text
+          className="shrink text-[10px]"
+          style={{ color: colors.subtle, textAlign: "right" }}
+          numberOfLines={1}
+        >
+          entradas · saídas · economia
         </Text>
       </View>
 
       <View className="flex-row items-center pt-3">
         <View style={{ width: RING_SIZE, height: RING_SIZE }}>
-          <Svg width={RING_SIZE} height={RING_SIZE}>
-            <Circle
-              cx={center}
-              cy={center}
-              r={RING_RADIUS}
-              stroke={colors.border}
-              strokeWidth={RING_STROKE}
-              fill="none"
-            />
-            {savedLength > 0 ? (
-              <Circle
-                cx={center}
-                cy={center}
-                r={RING_RADIUS}
-                stroke={savedColor}
-                strokeWidth={RING_STROKE}
-                strokeDasharray={[savedLength, RING_CIRCUMFERENCE]}
-                transform={`rotate(-90 ${center} ${center})`}
-                fill="none"
-              />
-            ) : null}
-            {spentLength > 0 ? (
-              <Circle
-                cx={center}
-                cy={center}
-                r={RING_RADIUS}
-                stroke={expenseColor}
-                strokeWidth={RING_STROKE}
-                strokeDasharray={[spentLength, RING_CIRCUMFERENCE]}
-                transform={`rotate(${spentRotation} ${center} ${center})`}
-                fill="none"
-              />
-            ) : null}
-          </Svg>
-          <View
-            style={{
-              position: "absolute",
-              top: 0,
-              right: 0,
-              bottom: 0,
-              left: 0,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.6}
-              className="px-2 text-xl font-semibold"
-              style={{ color: rateColor }}
+          <ChartThemeProvider>
+            <ActivityRings
+              rings={[
+                {
+                  label: "Entradas",
+                  value: income,
+                  max: ringMax,
+                  color: incomeColor,
+                },
+                {
+                  label: "Saídas",
+                  value: expenses,
+                  max: ringMax,
+                  color: expenseColor,
+                },
+                {
+                  label: "Economia",
+                  value: balance,
+                  max: ringMax,
+                  color: savedColor,
+                },
+              ]}
+              size={RING_SIZE}
+              thickness={RING_THICKNESS}
+              gap={RING_GAP}
+              legend="none"
+              animate
+              accessibilityLabel={`Entradas ${formatBRL(income)}, saídas ${formatBRL(expenses)}, economia ${formatBRL(balance)}`}
             >
-              {rateLabel}
-            </Text>
-            <Text
-              numberOfLines={1}
-              className="pt-0.5 text-[10px]"
-              style={{ color: colors.muted }}
-            >
-              {rateCaption}
-            </Text>
-          </View>
+              <View
+                className="items-center"
+                style={{ width: RING_CENTER_WIDTH }}
+              >
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.6}
+                  className="text-xl font-semibold"
+                  style={{ color: rateColor }}
+                >
+                  {rateLabel}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
+                  className="pt-0.5 text-[10px]"
+                  style={{ color: colors.muted }}
+                >
+                  {rateCaption}
+                </Text>
+              </View>
+            </ActivityRings>
+          </ChartThemeProvider>
         </View>
 
         <View className="min-w-0 flex-1 pl-5">

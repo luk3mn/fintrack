@@ -126,6 +126,15 @@ export function useOverview() {
   );
 
   const currentEnd = monthOffset === 0 ? todayISO : current.endISO;
+  // Compare the current (incomplete) month with the same stretch of the
+  // previous month, so the first days of a month do not look like a 100% drop.
+  const previousEnd =
+    monthOffset === 0
+      ? shiftISODate(
+          previous.startISO,
+          Math.min(today.getDate(), previous.days) - 1,
+        )
+      : previous.endISO;
   const chartEndDay = monthOffset === 0 ? today.getDate() : current.days;
   const monthShort = current.month
     .toLocaleDateString("pt-BR", { month: "short" })
@@ -139,7 +148,7 @@ export function useOverview() {
     const previousTransactions = transactions.filter(
       (transaction) =>
         transaction.date >= previous.startISO &&
-        transaction.date <= previous.endISO,
+        transaction.date <= previousEnd,
     );
 
     const internalIds = findInternalTransferIds(transactions);
@@ -164,20 +173,33 @@ export function useOverview() {
       savings: history.map((month) => month.savingsRate ?? 0),
     };
 
+    // On the first days of a month there are fewer days than chart slices.
+    // Use one slice per elapsed day instead of generating empty buckets with
+    // invalid ranges such as "01–00".
+    const bucketCount = Math.min(FLOW_BUCKETS, chartEndDay);
+
     const bucketOf = (date: string) => {
       const day = Number(date.slice(8, 10));
       return Math.min(
-        FLOW_BUCKETS - 1,
-        Math.max(0, Math.ceil((day * FLOW_BUCKETS) / chartEndDay) - 1),
+        bucketCount - 1,
+        Math.max(0, Math.ceil((day * bucketCount) / chartEndDay) - 1),
       );
     };
 
-    const buckets = Array.from({ length: FLOW_BUCKETS }, (_, index) => ({
-      fromDay: Math.floor((index * chartEndDay) / FLOW_BUCKETS) + 1,
-      toDay: Math.floor(((index + 1) * chartEndDay) / FLOW_BUCKETS),
-      income: 0,
-      expenses: 0,
-    }));
+    const buckets = Array.from({ length: bucketCount }, (_, index) => {
+      const fromDay = Math.floor((index * chartEndDay) / bucketCount) + 1;
+      const toDay = Math.max(
+        fromDay,
+        Math.floor(((index + 1) * chartEndDay) / bucketCount),
+      );
+
+      return {
+        fromDay,
+        toDay,
+        income: 0,
+        expenses: 0,
+      };
+    });
     const categoryTotals = new Map<string, Cents>();
     const currentEntries = classifyCashFlow(currentTransactions, context);
 
@@ -215,17 +237,26 @@ export function useOverview() {
       .slice(0, 3);
 
     const flow: CashFlowPoint[] = buckets.map(
-      ({ fromDay, toDay, income, expenses }) => ({
-        label: pad(fromDay),
-        rangeLabel: `${pad(fromDay)}–${pad(toDay)} ${monthShort}`,
-        income,
-        expenses,
-      }),
+      ({ fromDay, toDay, income, expenses }) => {
+        const range =
+          fromDay === toDay ? pad(fromDay) : `${pad(fromDay)}–${pad(toDay)}`;
+
+        return {
+          label: pad(fromDay),
+          rangeLabel: `${range} ${monthShort}`,
+          income,
+          expenses,
+        };
+      },
     );
 
     return {
       currentTotals,
       flow,
+      // When there are fewer elapsed days than chart slices, each slice is a
+      // single day. Label the chart accordingly instead of always saying
+      // "semana".
+      flowGranularity: bucketCount === chartEndDay ? "dia" : "semana",
       sparklines,
       currentBucket: monthOffset === 0 ? bucketOf(todayISO) : -1,
       categories,
@@ -248,7 +279,7 @@ export function useOverview() {
     chartEndDay,
     monthShort,
     previous.startISO,
-    previous.endISO,
+    previousEnd,
     monthOffset,
     today,
     todayISO,
@@ -304,6 +335,7 @@ export function useOverview() {
     expensesDelta: derived.expensesDelta,
     savingsDelta: derived.savingsDelta,
     flow: derived.flow,
+    flowGranularity: derived.flowGranularity,
     sparklines: derived.sparklines,
     currentBucket: derived.currentBucket,
     categories: derived.categories,

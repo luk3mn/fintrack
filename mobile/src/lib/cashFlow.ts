@@ -40,6 +40,15 @@ export type CashFlowSummary = {
   income: Cents;
   expenses: Cents;
   balance: Cents;
+  /**
+   * Share of the period's cash flow that was kept. The base is the larger of
+   * income and expenses: with a tiny income (say, a few cents of yield) a
+   * pure income base would explode into a meaningless -14000%. The rate is
+   * only defined once the income is at least 10% of the expenses, so the days
+   * before the salary lands show nothing instead of a misleading negative
+   * number. When defined, the value stays in [-100, 100] and still equals
+   * (income - expenses) / income whenever income covers the expenses.
+   */
   savingsRate?: number;
   /** Third-party income (Pix, salary, refunds). */
   externalIncome: Cents;
@@ -56,6 +65,13 @@ export type CashFlowSummary = {
 };
 
 const RESERVE_TEXT = /\b(?:dinheiro reservado|reservado)\b/;
+
+/**
+ * Minimum share of the expenses the income must cover before a savings rate is
+ * meaningful. Before the salary lands the only income is usually a few cents of
+ * yield, and dividing by it produces absurd percentages.
+ */
+const MIN_INCOME_SHARE_OF_EXPENSES = 0.1;
 
 const digits = (value?: string | null) => (value ?? "").replace(/\D/g, "");
 
@@ -250,12 +266,21 @@ export function summarizeCashFlow(entries: CashFlowEntry[]): CashFlowSummary {
   const income =
     externalIncome + companyIncome + investmentYield + redemptionIncome;
   const balance = income - expenses;
+  // Using the larger side as the base keeps the rate meaningful when the
+  // month is funded from savings and income is only a few cents.
+  const savingsBase = Math.max(income, expenses);
 
   return {
     income,
     expenses,
     balance,
-    savingsRate: income > 0 ? (balance / income) * 100 : undefined,
+    savingsRate:
+      income > 0 &&
+      expenses > 0 &&
+      savingsBase > 0 &&
+      income >= expenses * MIN_INCOME_SHARE_OF_EXPENSES
+        ? (balance / savingsBase) * 100
+        : undefined,
     externalIncome,
     companyIncome,
     investmentYield,

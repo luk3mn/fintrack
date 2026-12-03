@@ -15,8 +15,15 @@ export const toCents = (value: number): Cents => Math.round(value * 100);
 
 export const formatBRL = (cents: Cents) => brl.format(cents / 100);
 
-export const formatBRLCompact = (cents: Cents) =>
-  brlCompact.format(cents / 100);
+export const formatBRLCompact = (cents: Cents) => {
+  const value = cents / 100;
+
+  // Keep cents for small non-zero amounts. Otherwise a R$ 0,30 yield would be
+  // rounded to "R$ 0" and look like nothing happened.
+  if (value !== 0 && Math.abs(value) < 100) return brl.format(value);
+
+  return brlCompact.format(value);
+};
 
 const shortNumber = new Intl.NumberFormat("pt-BR", {
   maximumFractionDigits: 1,

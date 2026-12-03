@@ -7,6 +7,8 @@ type Props = {
   label: string;
   value: string;
   delta?: number;
+  /** Shown instead of "—" when there is no delta to display. */
+  deltaPlaceholder?: string;
   deltaSuffix?: string;
   /** Real monthly values used for the inline trend. */
   sparkline?: number[];
@@ -23,6 +25,7 @@ export function MetricCard({
   label,
   value,
   delta,
+  deltaPlaceholder,
   deltaSuffix = "%",
   sparkline,
   sparkColor,
@@ -57,7 +60,9 @@ export function MetricCard({
       </Text>
 
       <Text className={`pt-1.5 text-xs ${deltaClass}`}>
-        {delta === undefined ? "—" : deltaLabel(delta, deltaSuffix)}
+        {delta === undefined
+          ? (deltaPlaceholder ?? "—")
+          : deltaLabel(delta, deltaSuffix)}
       </Text>
 
       {sparkline && sparkline.length > 1 ? (
