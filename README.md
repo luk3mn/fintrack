@@ -377,10 +377,13 @@ npx wrangler deploy
 ### App
 
 ```bash
+cd mobile
 npm install
 cp .env.example .env
-npx expo start
+npm start
 ```
+
+App identity follows the build type: `npx expo run:android` installs the side-by-side development app (`Fintrack (DEV)`, id `com.luk3mn.mobile.dev`), while `npx expo run:android --variant release` installs the production app (`Fintrack`, id `com.luk3mn.mobile`). Both can stay installed at the same time. Use `npm run ios:release` for the production iOS build and `npm run android:dev-release` for a standalone DEV APK that works away from your computer. See [`mobile/README.md`](mobile/README.md#development-and-production-variants) for the full variant and EAS profiles setup.
 
 App environment variables (`.env`):
 

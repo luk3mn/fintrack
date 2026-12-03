@@ -56,12 +56,24 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start",
+    "start": "node scripts/expo-variant.mjs dev start",
+    "start:prod": "node scripts/expo-variant.mjs prod start",
     "reset-project": "node ./scripts/reset-project.js",
-    "android": "expo run:android",
-    "ios": "expo run:ios",
-    "web": "expo start --web",
-    "lint": "expo lint"
+    "android": "node scripts/expo-variant.mjs dev run:android",
+    "android:dev": "node scripts/expo-variant.mjs dev run:android",
+    "android:dev-release": "node scripts/expo-variant.mjs dev run:android --variant release",
+    "android:prod": "node scripts/expo-variant.mjs prod run:android",
+    "android:release": "node scripts/expo-variant.mjs prod run:android --variant release",
+    "ios": "node scripts/expo-variant.mjs dev run:ios",
+    "ios:dev": "node scripts/expo-variant.mjs dev run:ios",
+    "ios:dev-release": "node scripts/expo-variant.mjs dev run:ios --configuration Release",
+    "ios:prod": "node scripts/expo-variant.mjs prod run:ios",
+    "ios:release": "node scripts/expo-variant.mjs prod run:ios --configuration Release",
+    "web": "node scripts/expo-variant.mjs dev start --web",
+    "prebuild:dev": "node scripts/expo-variant.mjs dev prebuild --clean",
+    "prebuild:prod": "node scripts/expo-variant.mjs prod prebuild --clean",
+    "lint": "expo lint",
+    "typecheck": "tsc --noEmit"
   },
   "overrides": {
     "lightningcss": "1.30.1"

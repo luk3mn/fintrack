@@ -399,6 +399,90 @@ EXPO_PUBLIC_FIREBASE_APP_ID=
 
 > ⚠️ Never put `PLUGGY_CLIENT_SECRET` in the app. `EXPO_PUBLIC_*` variables are inlined into the bundle.
 
+### Development and production variants
+
+The app config is dynamic (`app.config.ts`) and picks the app identity from the
+build type of the Expo command:
+
+|                        | Development             | Production          |
+| ---------------------- | ----------------------- | ------------------- |
+| Display name           | `Fintrack (DEV)`        | `Fintrack`          |
+| Android application id | `com.luk3mn.mobile.dev` | `com.luk3mn.mobile` |
+| iOS bundle identifier  | `com.luk3mn.mobile.dev` | `com.luk3mn.mobile` |
+| Deep link scheme       | `fintrack-dev://`       | `fintrack://`       |
+
+Since the ids differ, both builds can be installed on the same device. Each
+install keeps its own app data (session, storage, MMKV and SecureStore), so the
+development app and your real data never mix.
+
+The raw Expo commands are all you need on Android:
+
+```bash
+npx expo start                          # Metro for Fintrack (DEV)
+npx expo run:android                    # debug build of Fintrack (DEV)
+npx expo run:android --variant release  # release build of Fintrack
+```
+
+A missing `--variant` means a debug build and therefore the DEV identity;
+`--variant release` selects the production identity. `app.config.ts` keeps the
+generated `android/` identity (application id, app label and deep link scheme) in
+sync before the build, so switching between the two does not require running
+`prebuild` each time.
+
+For iOS the native identity is baked into the Xcode project at prebuild time, so
+use the scripts below (or run `APP_VARIANT=production npx expo prebuild --clean
+-p ios` first) when switching to the production bundle identifier.
+
+Equivalent npm scripts are available as shortcuts:
+
+```bash
+npm start                # Metro for Fintrack (DEV)
+npm run android:dev      # debug build of Fintrack (DEV)
+npm run ios:dev          # debug build of Fintrack (DEV)
+npm run android:release  # release build of Fintrack (production)
+npm run ios:release      # release build of Fintrack (production)
+npm run android:prod     # debug build of Fintrack (production)
+npm run ios:prod         # debug build of Fintrack (production)
+
+npm run start:prod       # Metro for the production variant
+npm run prebuild:dev     # regenerate native projects for development
+npm run prebuild:prod    # regenerate native projects for production
+```
+
+The scripts pass `APP_VARIANT` explicitly and keep the iOS native project in
+sync. You can also set `APP_VARIANT=development|production` yourself to override
+the identity derived from the build type.
+
+| Goal                     | Command                       | Installed app    |
+| ------------------------ | ----------------------------- | ---------------- |
+| Develop with Metro       | `npm run android`             | `Fintrack (DEV)` |
+| Use DEV away from the PC | `npm run android:dev-release` | `Fintrack (DEV)` |
+| Build the real app       | `npm run android:release`     | `Fintrack`       |
+
+A debug build still needs Metro. To use the DEV app away from your computer,
+build a standalone release APK instead — it keeps the `Fintrack (DEV)` name and
+the `.dev` id, but embeds the JS bundle:
+
+```bash
+npm run android:dev-release
+```
+
+With EAS, both `development` (dev client, needs Metro) and `preview` (standalone
+internal APK) set `APP_VARIANT=development` and produce the side-by-side `.dev`
+app. `production` keeps the real app identity:
+
+```bash
+npx eas-cli@latest build --profile preview --platform android
+npx eas-cli@latest build --profile production --platform android
+```
+
+You can also use different backends per variant without touching shared
+configuration by creating gitignored `*.local` files, which Expo loads on top
+of `.env`:
+
+- `.env.development.local` → used by local development builds
+- `.env.production.local` → used by production/release builds
+
 ---
 
 ## 🗺️ Roadmap
