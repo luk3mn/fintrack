@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -12,6 +13,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/ui/Button";
 import { SectionTitle } from "@/components/ui/SectionTitle";
 import { MonthPicker } from "@/features/overview/components/MonthPicker";
+import { ShoppingListCard } from "@/features/shopping-list/components/ShoppingListCard";
+import { useShoppingListSummary } from "@/features/shopping-list/hooks/useShoppingListSummary";
 import type { Budget } from "@/lib/budgets";
 import { useThemeColors } from "@/theme/tokens";
 import type { Cents } from "@/types/domain";
@@ -25,6 +28,8 @@ const TOP_PADDING = 24;
 export function BudgetsScreen() {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const shoppingSummary = useShoppingListSummary();
   const {
     progress,
     summary,
@@ -215,6 +220,22 @@ export function BudgetsScreen() {
               </Text>
             </>
           )}
+
+          <View className="pt-6">
+            <SectionTitle title="Planejar compras" />
+          </View>
+
+          <View className="pt-3">
+            <ShoppingListCard
+              summary={shoppingSummary}
+              onPress={() => router.navigate("/shopping-list")}
+            />
+          </View>
+
+          <Text className="px-1 pt-3 text-[11px] text-muted">
+            Monte a lista do mercado e compare a estimativa com o limite de
+            Mercado antes de sair de casa.
+          </Text>
         </View>
       </ScrollView>
 
