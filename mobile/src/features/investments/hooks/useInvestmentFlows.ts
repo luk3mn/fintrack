@@ -6,7 +6,6 @@ import { useAccounts } from "@/features/accounts/hooks/useAccounts";
 import {
   INVESTMENT_FLOW_ORDER,
   investmentFlowCategory,
-  isInvestmentRedemption,
   type InvestmentFlowCategory,
 } from "@/lib/investments";
 import {
@@ -34,9 +33,11 @@ const emptyTotals = (): Record<InvestmentFlowCategory, Cents> => ({
 });
 
 /**
- * Monthly accumulated applications by investment type. Redemptions and yield
- * are excluded so every series stays non-negative; values come only from real
- * cash transactions because the investments endpoint has no history.
+ * Net applications by investment type. A debit is money that went into the
+ * investment and a credit is money that came back, so redemptions subtract
+ * from the series instead of being counted as fresh applications. Yield is
+ * ignored because it is not part of the applied principal. Values come only
+ * from real cash transactions because the investments endpoint has no history.
  */
 export function useInvestmentFlows() {
   const accountsQuery = useAccounts();
@@ -78,10 +79,16 @@ export function useInvestmentFlows() {
   const flows = useMemo(() => {
     const internalIds = findInternalTransferIds(transactions);
     const deltas = months.map(emptyTotals);
+    // Bank statements often say only "Resgate", without the product. Those
+    // redemptions cannot be assigned to a type from the description alone.
+    const unclassifiedRedemptions = months.map(() => 0);
+    // The query starts a few days before January only to pair transfers; those
+    // December days must not be added to the current year's December bucket.
+    const yearStart = isoDate(months[0]);
 
     for (const transaction of transactions) {
       const date = transaction.date.slice(0, 10);
-      if (date > to) continue;
+      if (date < yearStart || date > to) continue;
 
       const monthIndex = Number(date.slice(5, 7)) - 1;
       if (!Number.isInteger(monthIndex) || !deltas[monthIndex]) continue;
@@ -93,18 +100,43 @@ export function useInvestmentFlows() {
       }
 
       const category = investmentFlowCategory(transaction);
-      if (!category || isInvestmentRedemption(transaction)) continue;
+      if (!category) continue;
 
       const amount = Math.abs(transaction.amount);
       if (amount === 0) continue;
 
-      deltas[monthIndex][category] += amount;
+      if (transaction.amount > 0 && category === "other") {
+        unclassifiedRedemptions[monthIndex] += amount;
+        continue;
+      }
+
+      // Money leaving the account is an application; money coming back is a
+      // redemption, so it reduces what is still applied. Using the absolute
+      // value here made every redemption look like a new contribution and the
+      // accumulated total grew far beyond the amount actually invested.
+      deltas[monthIndex][category] += transaction.amount < 0 ? amount : -amount;
     }
 
     const running = emptyTotals();
     return months.map((month, index) => {
       for (const key of INVESTMENT_FLOW_ORDER) {
-        running[key] += deltas[index][key];
+        // Redeeming money applied in a previous year must not push the line
+        // below zero: a negative amount has no meaning for "aplicações".
+        running[key] = Math.max(0, running[key] + deltas[index][key]);
+      }
+
+      // Redemptions without a product name come off the largest balances
+      // first, so the total still reflects the money that remains applied.
+      let pending = unclassifiedRedemptions[index];
+      const byBalance = [...INVESTMENT_FLOW_ORDER].sort(
+        (a, b) => running[b] - running[a],
+      );
+      for (const key of byBalance) {
+        if (pending <= 0) break;
+        const applied = running[key];
+        const taken = Math.min(applied, pending);
+        running[key] = applied - taken;
+        pending -= taken;
       }
 
       return {

@@ -59,6 +59,9 @@ export function AccountListRow({ account }: Props) {
 
         <Text className="pt-2 text-xs leading-3 text-soft">
           {subtitle}
+          {account.reservedBalance > 0
+            ? ` · ${formatBRL(account.reservedBalance)} reservado`
+            : ""}
         </Text>
       </View>
     </View>

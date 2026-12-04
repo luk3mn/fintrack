@@ -1,7 +1,7 @@
 import { maturityDateLabel } from "@/lib/dates";
 import { institutionKey, KNOWN_INSTITUTIONS } from "@/lib/institutions";
 import { normalizeText } from "@/lib/transactions";
-import type { Cents, Investment, Transaction } from "@/types/domain";
+import type { Account, Cents, Investment, Transaction } from "@/types/domain";
 
 export type InvestmentCategory = "fixed" | "funds" | "equity";
 export type InvestmentFilter = "all" | InvestmentCategory;
@@ -92,14 +92,12 @@ const YIELD_HINTS = [
   "proceeds",
   "interest",
 ];
-const REDEMPTION_HINTS = ["resgate", "resgates", "redeem", "redemption"];
 
 const FIXED = wholeWords(FIXED_HINTS);
 const FUNDS = wholeWords(FUND_HINTS);
 const EQUITY = wholeWords(EQUITY_HINTS);
 const GENERIC_FLOW = wholeWords(GENERIC_FLOW_HINTS);
 const YIELD = wholeWords(YIELD_HINTS);
-const REDEMPTION = wholeWords(REDEMPTION_HINTS);
 
 type TransactionText = Pick<Transaction, "description" | "category">;
 
@@ -122,11 +120,6 @@ export function investmentFlowCategory(
   return GENERIC_FLOW.test(text) ? "other" : undefined;
 }
 
-/** Resgates are excluded from the accumulated-applications series. */
-export function isInvestmentRedemption(transaction: TransactionText) {
-  return REDEMPTION.test(flowText(transaction));
-}
-
 /** Yield is real money, but it is not an application nor a redemption. */
 export function isInvestmentYield(transaction: TransactionText) {
   return YIELD.test(flowText(transaction));
@@ -142,6 +135,102 @@ export function investmentCategory(investment: Investment): InvestmentCategory {
     default:
       return "fixed";
   }
+}
+
+/**
+ * Some connectors expose "cofrinhos"/"caixinhas" as reserved balances inside
+ * the account (`bankData.reservedBalances`) instead of `/investments`
+ * positions. They are fixed-income reserves, so present them as such in the
+ * portfolio and in the institution breakdown.
+ *
+ * Others (Nubank, PicPay) report the same caixinhas as CDBs in `/investments`
+ * *and* as reserved balances in the account. To avoid counting them twice, the
+ * reserved balance only fills the difference when it exceeds the amount already
+ * reported for the connection. That also covers small gaps between the gross
+ * balance reserved by the bank and the net balance returned in `/investments`.
+ */
+export function reservedInvestments(
+  accounts: Account[],
+  investments: Investment[],
+): Investment[] {
+  const investedByItem = new Map<string, Cents>();
+
+  for (const investment of investments) {
+    investedByItem.set(
+      investment.itemId,
+      (investedByItem.get(investment.itemId) ?? 0) + investment.balance,
+    );
+  }
+
+  const accountsByItem = new Map<string, Account[]>();
+
+  for (const account of accounts) {
+    if (account.kind === "credit" || account.reservedBalance <= 0) continue;
+
+    const current = accountsByItem.get(account.itemId) ?? [];
+    current.push(account);
+    accountsByItem.set(account.itemId, current);
+  }
+
+  const positions: Investment[] = [];
+
+  for (const [itemId, itemAccounts] of accountsByItem) {
+    const invested = investedByItem.get(itemId) ?? 0;
+
+    if (invested === 0) {
+      positions.push(
+        ...itemAccounts.flatMap((account) =>
+          account.reserves
+            .filter((reserve) => reserve.balance > 0)
+            .map((reserve) => reservePosition(account, reserve)),
+        ),
+      );
+      continue;
+    }
+
+    const reserved = itemAccounts.reduce(
+      (total, account) => total + account.reservedBalance,
+      0,
+    );
+    const gap = reserved - invested;
+
+    // Ignore rounding noise so we don't add a one-cent position.
+    if (gap <= 1) continue;
+
+    const account = itemAccounts[0];
+    const matching = itemAccounts
+      .flatMap((item) => item.reserves)
+      .find((reserve) => Math.abs(reserve.balance - gap) <= 1);
+
+    positions.push({
+      id: `reserve-gap:${itemId}`,
+      itemId,
+      name: matching?.name ?? "Saldo reservado",
+      type: "FIXED_INCOME",
+      institution: account.institution,
+      issuer: account.institution,
+      balance: gap,
+      currency: account.currency,
+    });
+  }
+
+  return positions;
+}
+
+function reservePosition(
+  account: Account,
+  reserve: Account["reserves"][number],
+): Investment {
+  return {
+    id: `reserve:${account.id}:${reserve.id}`,
+    itemId: account.itemId,
+    name: reserve.name,
+    type: "FIXED_INCOME",
+    institution: account.institution,
+    issuer: account.institution,
+    balance: reserve.balance,
+    currency: reserve.currency,
+  };
 }
 
 export function shortInvestmentName(name: string) {

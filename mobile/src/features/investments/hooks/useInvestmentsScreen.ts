@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
+import { useAccounts } from "@/features/accounts/hooks/useAccounts";
 import { useItems } from "@/features/accounts/hooks/useItems";
 import {
   investmentCategory,
+  reservedInvestments,
   summarizeInvestments,
   type InvestmentFilter,
 } from "@/lib/investments";
@@ -16,17 +18,19 @@ const updatedAt = (value?: string) => {
 
 export function useInvestmentsScreen() {
   const investmentsQuery = useInvestments();
+  const accountsQuery = useAccounts();
   const investmentFlows = useInvestmentFlows();
   const itemsQuery = useItems();
   const [filter, setFilter] = useState<InvestmentFilter>("all");
 
-  const investments = useMemo(
-    () =>
-      [...(investmentsQuery.data ?? [])]
-        .filter((investment) => investment.balance > 0)
-        .sort((a, b) => b.balance - a.balance),
-    [investmentsQuery.data],
-  );
+  const investments = useMemo(() => {
+    const reported = investmentsQuery.data ?? [];
+    const reserved = reservedInvestments(accountsQuery.data ?? [], reported);
+
+    return [...reported, ...reserved]
+      .filter((investment) => investment.balance > 0)
+      .sort((a, b) => b.balance - a.balance);
+  }, [accountsQuery.data, investmentsQuery.data]);
 
   const summary = useMemo(
     () => summarizeInvestments(investments),
@@ -53,12 +57,14 @@ export function useInvestmentsScreen() {
 
   const isRefetching =
     investmentsQuery.isRefetching ||
+    accountsQuery.isRefetching ||
     itemsQuery.isRefetching ||
     investmentFlows.isRefetching;
 
   const refetch = async () => {
     await Promise.all([
       investmentsQuery.refetch(),
+      accountsQuery.refetch(),
       itemsQuery.refetch(),
       investmentFlows.refetch(),
     ]);
@@ -72,7 +78,7 @@ export function useInvestmentsScreen() {
     filter,
     setFilter,
     lastSync,
-    isLoading: investmentsQuery.isLoading,
+    isLoading: investmentsQuery.isLoading || accountsQuery.isLoading,
     isError: investmentsQuery.isError,
     isSyncLoading: itemsQuery.isLoading,
     isRefetching,

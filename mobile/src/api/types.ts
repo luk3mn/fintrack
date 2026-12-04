@@ -1,3 +1,14 @@
+export type PluggyReservedBalanceAmount = {
+  amount: number;
+  currencyCode: string;
+};
+
+export type PluggyReservedBalance = {
+  identification: string;
+  name?: string | null;
+  availableAmounts?: PluggyReservedBalanceAmount[] | null;
+};
+
 export type PluggyAccount = {
   id: string;
   itemId: string;
@@ -12,6 +23,10 @@ export type PluggyAccount = {
   taxNumber?: string | null;
   owner?: string | null;
   personType?: "PF" | "PJ";
+  bankData?: {
+    hasReservedBalance?: boolean | null;
+    reservedBalances?: PluggyReservedBalance[] | null;
+  } | null;
 };
 
 export type PluggyItem = {
@@ -45,7 +60,10 @@ export type PluggyInvestment = {
   institution?: { name?: string | null } | null;
   dueDate?: string | null;
   balance: number;
+  amount?: number | null;
   amountProfit?: number | null;
+  taxes?: number | null;
+  taxes2?: number | null;
   currencyCode: string;
 };
 

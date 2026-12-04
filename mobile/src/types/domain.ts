@@ -4,6 +4,13 @@ export type AccountKind = "checking" | "savings" | "credit";
 
 export type PersonType = "PF" | "PJ";
 
+export type AccountReserve = {
+  id: string;
+  name: string;
+  balance: Cents;
+  currency: string;
+};
+
 export type Account = {
   id: string;
   itemId: string;
@@ -17,6 +24,10 @@ export type Account = {
   /** CPF (11 digits) or CNPJ (14 digits) informed by the bank. */
   taxNumber?: string;
   personType?: PersonType;
+  /** Money set aside inside the account, such as Mercado Pago cofrinhos. */
+  reserves: AccountReserve[];
+  /** Sum of `reserves`, in cents. Not part of the available `balance`. */
+  reservedBalance: Cents;
 };
 
 export type Transaction = {

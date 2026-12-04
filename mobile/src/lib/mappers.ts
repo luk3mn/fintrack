@@ -38,7 +38,26 @@ function toKind(account: PluggyAccount): AccountKind {
   return "checking";
 }
 
+/** Reserved balances ("cofrinhos", "caixinhas") live inside the account. */
+function toReserves(account: PluggyAccount) {
+  return (account.bankData?.reservedBalances ?? [])
+    .filter((reserve) => reserve.identification)
+    .map((reserve) => {
+      const amounts = reserve.availableAmounts ?? [];
+      const balance = amounts.reduce((total, item) => total + item.amount, 0);
+
+      return {
+        id: reserve.identification,
+        name: reserve.name?.trim() || "Cofrinho",
+        balance: toCents(balance),
+        currency: amounts[0]?.currencyCode ?? account.currencyCode,
+      };
+    });
+}
+
 export function toAccount(account: PluggyAccount): Account {
+  const reserves = toReserves(account);
+
   return {
     id: account.id,
     itemId: account.itemId,
@@ -51,6 +70,11 @@ export function toAccount(account: PluggyAccount): Account {
     currency: account.currencyCode,
     taxNumber: account.taxNumber ?? undefined,
     personType: account.personType,
+    reserves,
+    reservedBalance: reserves.reduce(
+      (total, reserve) => total + reserve.balance,
+      0,
+    ),
   };
 }
 
@@ -71,6 +95,21 @@ export function toTransaction(transaction: PluggyTransaction): Transaction {
   };
 }
 
+/**
+ * Pluggy reports `balance` as the net amount, already discounted by income
+ * taxes. Banks show the gross position instead, so use `amount` (the gross
+ * amount) when available and add the taxes back when it is not. This keeps
+ * the portfolio aligned with what the bank apps display, for example Nubank
+ * caixinhas.
+ */
+function grossBalance(investment: PluggyInvestment) {
+  if (investment.amount != null) return investment.amount;
+
+  return (
+    investment.balance + (investment.taxes ?? 0) + (investment.taxes2 ?? 0)
+  );
+}
+
 export function toInvestment(investment: PluggyInvestment): Investment {
   return {
     id: investment.id,
@@ -81,7 +120,7 @@ export function toInvestment(investment: PluggyInvestment): Investment {
     issuer: investment.issuer ?? undefined,
     institution: investment.institution?.name ?? investment.issuer ?? undefined,
     dueDate: investment.dueDate ?? undefined,
-    balance: toCents(investment.balance),
+    balance: toCents(grossBalance(investment)),
     profit:
       investment.amountProfit == null
         ? undefined

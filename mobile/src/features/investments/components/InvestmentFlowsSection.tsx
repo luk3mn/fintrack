@@ -45,12 +45,12 @@ export function InvestmentFlowsSection({ flows, keys, isLoading }: Props) {
   const last = flows[flows.length - 1];
   const periodLabel =
     flows.length > 0
-      ? `Somente aplicações · ${flows[0].label} – ${last.label} ${last.fullLabel.slice(-4)}`
+      ? `Aportes menos resgates · ${flows[0].label} – ${last.label} ${last.fullLabel.slice(-4)}`
       : "";
 
   return (
     <View className="pt-6">
-      <SectionTitle title="Aplicações por tipo" />
+      <SectionTitle title="Aplicações líquidas por tipo" />
 
       <View className="mt-3 rounded-3xl bg-card px-4 py-3">
         {keys.length > 0 ? (
@@ -80,7 +80,7 @@ export function InvestmentFlowsSection({ flows, keys, isLoading }: Props) {
                   activeIndex={tooltipIndex}
                   formatValue={formatBRLShort}
                   isLoading={isLoading}
-                  accessibilityLabel={`Aplicações acumuladas por tipo: ${keys
+                  accessibilityLabel={`Aplicações líquidas por tipo: ${keys
                     .map(
                       (key) =>
                         `${INVESTMENT_FLOW_LABELS[key]}, ${formatBRL(last?.[key] ?? 0)}`,
