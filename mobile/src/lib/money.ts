@@ -51,3 +51,30 @@ export const formatSignedBRL = (cents: Cents) =>
 
 export const formatNetBRL = (cents: Cents) =>
   cents >= 0 ? `+ ${formatBRL(cents)}` : `- ${formatBRL(Math.abs(cents))}`;
+
+/**
+ * Accepts the formats people actually type in Brazil: `1.200,50`, `1200,50`,
+ * `1200.50` and `1200`. Returns cents, or `undefined` for empty/invalid input.
+ */
+export function parseBRLCents(input: string): Cents | undefined {
+  const cleaned = input.replace(/[^\d.,]/g, "").trim();
+  if (!cleaned) return undefined;
+
+  let normalized: string;
+  if (cleaned.includes(",")) {
+    normalized = cleaned.replace(/\./g, "").replace(",", ".");
+  } else if (cleaned.includes(".")) {
+    const fraction = cleaned.split(".").pop() ?? "";
+    normalized =
+      fraction.length === 1 || fraction.length === 2
+        ? cleaned
+        : cleaned.replace(/\./g, "");
+  } else {
+    normalized = cleaned;
+  }
+
+  const value = Number(normalized);
+  if (!Number.isFinite(value) || value < 0) return undefined;
+
+  return Math.round(value * 100);
+}
