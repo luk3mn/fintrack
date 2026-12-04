@@ -1,5 +1,8 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { loadReceipts } from "@/lib/purchaseHistory";
+import type { Receipt } from "@/lib/receipts";
+import { estimateBasket } from "@/lib/purchaseInsights";
 import {
   buildDefaultList,
   createShoppingItem,
@@ -19,6 +22,7 @@ function withItems(list: ShoppingList, items: ShoppingItem[]): ShoppingList {
 
 export function useShoppingList() {
   const [list, setList] = useState<ShoppingList | null>(null);
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [ready, setReady] = useState(false);
 
   // Reload on focus so prices imported from a receipt (or edits made on
@@ -27,11 +31,14 @@ export function useShoppingList() {
     useCallback(() => {
       let active = true;
 
-      loadShoppingList().then((loaded) => {
-        if (!active) return;
-        setList(loaded);
-        setReady(true);
-      });
+      Promise.all([loadShoppingList(), loadReceipts()]).then(
+        ([loaded, storedReceipts]) => {
+          if (!active) return;
+          setList(loaded);
+          setReceipts(storedReceipts);
+          setReady(true);
+        },
+      );
 
       return () => {
         active = false;
@@ -132,12 +139,18 @@ export function useShoppingList() {
   }, []);
 
   const summary = useMemo(() => summarizeShoppingList(list), [list]);
+  const estimate = useMemo(
+    () => estimateBasket(list, receipts),
+    [list, receipts],
+  );
   const suggestions = useMemo(() => quickAddSuggestions(list), [list]);
 
   return {
     list,
     items: list?.items ?? [],
     summary,
+    estimate,
+    receipts,
     suggestions,
     isReady: ready,
     addItem,

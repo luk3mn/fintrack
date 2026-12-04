@@ -15,6 +15,24 @@ export const toCents = (value: number): Cents => Math.round(value * 100);
 
 export const formatBRL = (cents: Cents) => brl.format(cents / 100);
 
+/**
+ * Price of a single unit. Receipts sometimes give a price per kg while the
+ * list is in grams, which is a fraction of a cent. Showing the extra decimals
+ * keeps the unit price consistent with the line total instead of rounding
+ * R$ 0,0149/g to R$ 0,01/g.
+ */
+export function formatUnitPrice(cents: Cents) {
+  if (!Number.isFinite(cents)) return brl.format(0);
+  if (Math.abs(cents - Math.round(cents)) < 1e-9) return formatBRL(cents);
+
+  const value = cents / 100;
+
+  return `R$ ${value.toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  })}`;
+}
+
 export const formatBRLCompact = (cents: Cents) => {
   const value = cents / 100;
 

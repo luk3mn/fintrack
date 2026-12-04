@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -13,8 +13,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/ui/Button";
 import { SectionTitle } from "@/components/ui/SectionTitle";
 import { formatBRL } from "@/lib/money";
+import { summarizePurchaseHistory } from "@/lib/purchaseInsights";
 import type { ShoppingItem, ShoppingItemInput } from "@/lib/shoppingList";
 import { useThemeColors } from "@/theme/tokens";
+import { PurchaseHistoryCard } from "../components/PurchaseHistoryCard";
 import { ReceiptImportCard } from "../components/ReceiptImportCard";
 import { ShoppingItemRow } from "../components/ShoppingItemRow";
 import { ShoppingItemSheet } from "../components/ShoppingItemSheet";
@@ -29,6 +31,8 @@ export function ShoppingListScreen() {
   const {
     items,
     summary,
+    estimate,
+    receipts,
     suggestions,
     isReady,
     addItem,
@@ -40,6 +44,15 @@ export function ShoppingListScreen() {
     clearAll,
     resetToDefault,
   } = useShoppingList();
+
+  const estimateByItem = useMemo(
+    () => new Map(estimate.lines.map((line) => [line.itemId, line])),
+    [estimate],
+  );
+  const purchaseSummary = useMemo(
+    () => summarizePurchaseHistory(receipts),
+    [receipts],
+  );
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
@@ -117,7 +130,7 @@ export function ShoppingListScreen() {
   }
 
   const pricedRatio =
-    summary.itemCount > 0 ? summary.pricedCount / summary.itemCount : 0;
+    estimate.itemCount > 0 ? estimate.pricedCount / estimate.itemCount : 0;
   const toBuyCount = summary.itemCount - summary.checkedCount;
 
   return (
@@ -182,7 +195,7 @@ export function ShoppingListScreen() {
                     minimumFontScale={0.8}
                     className="pt-1 text-2xl font-semibold text-foreground"
                   >
-                    {formatBRL(summary.totalCents)}
+                    {formatBRL(estimate.totalCents)}
                   </Text>
                 </View>
 
@@ -209,30 +222,37 @@ export function ShoppingListScreen() {
                   style={{
                     width: `${pricedRatio * 100}%`,
                     backgroundColor:
-                      summary.missingPriceCount > 0
-                        ? colors.warm
-                        : colors.primary,
+                      estimate.missingCount > 0 ? colors.warm : colors.primary,
                   }}
                 />
               </View>
 
               <View className="flex-row items-center justify-between pt-2">
-                <Text className="text-xs" style={{ color: colors.muted }}>
-                  {summary.pricedCount} de {summary.itemCount} com preço
+                <Text
+                  numberOfLines={1}
+                  className="flex-1 pr-2 text-xs"
+                  style={{ color: colors.muted }}
+                >
+                  {estimate.pricedCount} de {estimate.itemCount} com preço
+                  {estimate.receiptCount > 0
+                    ? ` · ${estimate.receiptCount} do histórico`
+                    : ""}
                 </Text>
                 <Text className="text-xs" style={{ color: colors.muted }}>
                   {summary.checkedCount} no carrinho
                 </Text>
               </View>
 
-              {summary.missingPriceCount > 0 ? (
+              {estimate.missingCount > 0 ? (
                 <Text
                   className="pt-2 text-[11px]"
                   style={{ color: colors.warm }}
                 >
-                  Informe o preço dos itens para completar a estimativa.
+                  {estimate.missingCount}{" "}
+                  {estimate.missingCount === 1 ? "item está" : "itens estão"}{" "}
+                  sem preço. Informe o preço ou importe um cupom.
                 </Text>
-              ) : summary.itemCount > 0 ? (
+              ) : estimate.itemCount > 0 ? (
                 <Text
                   className="pt-2 text-[11px]"
                   style={{ color: colors.muted }}
@@ -241,11 +261,28 @@ export function ShoppingListScreen() {
                   {toBuyCount === 1 ? "item falta" : "itens faltam"} comprar.
                 </Text>
               ) : null}
+
+              {estimate.receiptCount > 0 ? (
+                <Text
+                  className="pt-1 text-[11px]"
+                  style={{ color: colors.muted }}
+                >
+                  O histórico preenche os itens sem preço informado.
+                </Text>
+              ) : null}
             </View>
           </View>
 
           <View className="pt-3">
             <ReceiptImportCard onPress={() => router.push("/receipt-import")} />
+          </View>
+
+          <View className="pt-2">
+            <PurchaseHistoryCard
+              receiptCount={receipts.length}
+              averageBasketCents={purchaseSummary.averageBasketCents}
+              onPress={() => router.push("/purchase-history")}
+            />
           </View>
 
           {suggestions.length > 0 ? (
@@ -304,6 +341,7 @@ export function ShoppingListScreen() {
                 <ShoppingItemRow
                   key={item.id}
                   item={item}
+                  estimate={estimateByItem.get(item.id)}
                   onToggle={() => toggleItem(item.id)}
                   onPress={() => openEdit(item)}
                 />

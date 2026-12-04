@@ -284,6 +284,18 @@ export function ReceiptImportScreen() {
                 variant="secondary"
                 onPress={reset}
               />
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push("/purchase-history")}
+                className="items-center py-2 active:opacity-60"
+              >
+                <Text
+                  className="text-sm font-medium"
+                  style={{ color: colors.primary }}
+                >
+                  Ver histórico de compras
+                </Text>
+              </Pressable>
             </View>
 
             <Text className="px-1 pt-3 text-[11px] text-muted">

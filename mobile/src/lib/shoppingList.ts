@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Cents } from "@/types/domain";
 import type { ReceiptItem } from "./receipts";
 import { normalizeText } from "./transactions";
+import { convertReceiptAmount, shoppingUnitForReceiptUnit } from "./units";
 
 const STORAGE_KEY = "@fintrack:shopping-list";
 
@@ -257,25 +258,6 @@ export async function saveShoppingList(list: ShoppingList): Promise<void> {
   }
 }
 
-const RECEIPT_UNITS: Record<string, ShoppingUnit> = {
-  UN: "un",
-  UND: "un",
-  KG: "kg",
-  G: "g",
-  L: "L",
-  LT: "L",
-  ML: "ml",
-  CX: "caixa",
-  PC: "pacote",
-  PCT: "pacote",
-  BD: "bandeja",
-  BANDEJA: "bandeja",
-};
-
-function receiptUnit(unit: string): ShoppingUnit {
-  return RECEIPT_UNITS[unit.trim().toUpperCase()] ?? "un";
-}
-
 /**
  * Applies receipt prices to the list: matching items get the real unit price,
  * missing items are added with the purchased quantity. The user's planned
@@ -299,23 +281,42 @@ export function mergeReceiptItems(
     const position = index.get(key);
 
     if (position === undefined) {
+      const targetUnit = shoppingUnitForReceiptUnit(item.unit) ?? "un";
+      const converted = convertReceiptAmount(
+        item.quantity,
+        item.unitPriceCents,
+        item.unit,
+        targetUnit,
+      );
+
       index.set(key, next.length);
       next.push(
         createShoppingItem(
           {
             name: item.name,
-            quantity: item.quantity,
-            unit: receiptUnit(item.unit),
-            unitPriceCents: item.unitPriceCents,
+            quantity: converted?.quantity ?? item.quantity,
+            unit: targetUnit,
+            unitPriceCents: converted?.unitPriceCents,
           },
           now,
         ),
       );
       added += 1;
     } else {
+      // Keep the unit the user planned; only convert the receipt price when
+      // both units measure the same thing.
+      const converted = convertReceiptAmount(
+        item.quantity,
+        item.unitPriceCents,
+        item.unit,
+        next[position].unit,
+      );
+
+      if (!converted) continue;
+
       next[position] = {
         ...next[position],
-        unitPriceCents: item.unitPriceCents,
+        unitPriceCents: converted.unitPriceCents,
         updatedAt: stamp,
       };
       updated += 1;

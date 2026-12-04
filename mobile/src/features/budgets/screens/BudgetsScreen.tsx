@@ -29,7 +29,7 @@ export function BudgetsScreen() {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const shoppingSummary = useShoppingListSummary();
+  const shoppingSnapshot = useShoppingListSummary();
   const {
     progress,
     summary,
@@ -227,7 +227,8 @@ export function BudgetsScreen() {
 
           <View className="pt-3">
             <ShoppingListCard
-              summary={shoppingSummary}
+              summary={shoppingSnapshot?.summary ?? null}
+              estimate={shoppingSnapshot?.estimate ?? null}
               onPress={() => router.navigate("/shopping-list")}
             />
           </View>

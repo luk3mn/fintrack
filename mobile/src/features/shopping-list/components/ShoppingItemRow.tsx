@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
-import { formatBRL } from "@/lib/money";
+import { formatBRL, formatUnitPrice } from "@/lib/money";
+import type { BasketEstimateLine } from "@/lib/purchaseInsights";
 import {
   formatQuantity,
   itemTotalCents,
@@ -10,25 +11,35 @@ import { useThemeColors } from "@/theme/tokens";
 
 type Props = {
   item: ShoppingItem;
+  /** Estimate with a manual or receipt price for this item. */
+  estimate?: BasketEstimateLine;
   onToggle: () => void;
   onPress: () => void;
 };
 
-export function ShoppingItemRow({ item, onToggle, onPress }: Props) {
+export function ShoppingItemRow({ item, estimate, onToggle, onPress }: Props) {
   const colors = useThemeColors();
-  const total = itemTotalCents(item);
+  const unitPriceCents = estimate?.unitPriceCents ?? item.unitPriceCents;
+  const total = estimate?.totalCents ?? itemTotalCents(item);
+  const source =
+    estimate?.source ?? (item.unitPriceCents !== undefined ? "manual" : "none");
   const unitPrice =
-    item.unitPriceCents !== undefined
-      ? `${formatBRL(item.unitPriceCents)}/${item.unit}`
+    unitPriceCents !== undefined && unitPriceCents !== null
+      ? `${formatUnitPrice(unitPriceCents)}/${item.unit}`
       : undefined;
   const amount = `${formatQuantity(item.quantity)} ${item.unit}`;
+  const priceSource = source === "receipt" ? " · histórico" : "";
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${item.name}, ${amount}${
-        total !== undefined ? `, ${formatBRL(total)}` : ", sem preço"
-      }${item.checked ? ", no carrinho" : ""}.`}
+        total !== undefined && total !== null
+          ? `, ${formatBRL(total)}`
+          : ", sem preço"
+      }${source === "receipt" ? ", preço do histórico" : ""}${
+        item.checked ? ", no carrinho" : ""
+      }.`}
       accessibilityHint="Toque para editar o item."
       onPress={onPress}
       className={`flex-row items-center rounded-2xl px-3 py-2.5 active:opacity-80 ${
@@ -76,7 +87,7 @@ export function ShoppingItemRow({ item, onToggle, onPress }: Props) {
         </Text>
         <Text numberOfLines={1} className="pt-0.5 text-[11px] text-muted">
           {amount}
-          {unitPrice ? ` · ${unitPrice}` : " · sem preço"}
+          {unitPrice ? ` · ${unitPrice}${priceSource}` : " · sem preço"}
         </Text>
       </View>
 
@@ -84,10 +95,13 @@ export function ShoppingItemRow({ item, onToggle, onPress }: Props) {
         <Text
           className="text-xs font-medium"
           style={{
-            color: total !== undefined ? colors.foreground : colors.subtle,
+            color:
+              total !== undefined && total !== null
+                ? colors.foreground
+                : colors.subtle,
           }}
         >
-          {total !== undefined ? formatBRL(total) : "—"}
+          {total !== undefined && total !== null ? formatBRL(total) : "—"}
         </Text>
         <Ionicons name="chevron-forward" size={14} color={colors.subtle} />
       </View>
