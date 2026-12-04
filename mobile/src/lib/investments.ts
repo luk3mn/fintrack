@@ -99,12 +99,38 @@ const EQUITY = wholeWords(EQUITY_HINTS);
 const GENERIC_FLOW = wholeWords(GENERIC_FLOW_HINTS);
 const YIELD = wholeWords(YIELD_HINTS);
 
-type TransactionText = Pick<Transaction, "description" | "category">;
+/**
+ * Mercado Pago books cofrinho/caixinha movements as internal transfers, so the
+ * generic investment hints never see them. The sign tells the direction: a
+ * debit reserved money in the reserve and a credit took it back. The positive
+ * "Dinheiro reservado" side is the incoming transfer that funds the reserve,
+ * not a redemption, so only debits count as reserve contributions.
+ */
+const RESERVE_DEPOSIT = /\b(?:dinheiro reservado|reserva por gastos)\b/;
+const RESERVE_WITHDRAWAL = /\bdinheiro retirado\b/;
+
+type TransactionText = Pick<Transaction, "description" | "category" | "amount">;
 
 const flowText = (transaction: TransactionText) =>
   normalizeText(
     `${transaction.description ?? ""} ${transaction.category ?? ""}`,
   );
+
+/**
+ * A movement between the checking account and a cofrinho/caixinha. These are
+ * posted as internal transfers, but they are investment applications or
+ * redemptions inside a fixed-income reserve.
+ */
+export function isReserveFlow(
+  transaction: Pick<Transaction, "description" | "amount">,
+) {
+  const text = normalizeText(transaction.description ?? "");
+  if (!text) return false;
+
+  return transaction.amount < 0
+    ? RESERVE_DEPOSIT.test(text)
+    : RESERVE_WITHDRAWAL.test(text);
+}
 
 /** Real investment movement type inferred from the bank's own description. */
 export function investmentFlowCategory(
@@ -112,6 +138,8 @@ export function investmentFlowCategory(
 ): InvestmentFlowCategory | undefined {
   const text = flowText(transaction);
   if (!text || YIELD.test(text)) return undefined;
+
+  if (isReserveFlow(transaction)) return "fixed";
 
   // Explicit products win over the generic "aplicação"/"invest" wording.
   if (FIXED.test(text)) return "fixed";

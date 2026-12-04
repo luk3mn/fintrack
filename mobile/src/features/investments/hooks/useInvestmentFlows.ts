@@ -6,6 +6,7 @@ import { useAccounts } from "@/features/accounts/hooks/useAccounts";
 import {
   INVESTMENT_FLOW_ORDER,
   investmentFlowCategory,
+  isReserveFlow,
   type InvestmentFlowCategory,
 } from "@/lib/investments";
 import {
@@ -38,6 +39,8 @@ const emptyTotals = (): Record<InvestmentFlowCategory, Cents> => ({
  * from the series instead of being counted as fresh applications. Yield is
  * ignored because it is not part of the applied principal. Values come only
  * from real cash transactions because the investments endpoint has no history.
+ * Cofrinho/caixinha reserve moves count as fixed income even though banks post
+ * them as internal transfers.
  */
 export function useInvestmentFlows() {
   const accountsQuery = useAccounts();
@@ -92,15 +95,19 @@ export function useInvestmentFlows() {
 
       const monthIndex = Number(date.slice(5, 7)) - 1;
       if (!Number.isInteger(monthIndex) || !deltas[monthIndex]) continue;
-      if (
-        internalIds.has(transaction.id) ||
-        isInternalCardPayment(transaction.description, transaction.category)
-      ) {
-        continue;
-      }
 
       const category = investmentFlowCategory(transaction);
       if (!category) continue;
+
+      // Cofrinho/caixinha moves are internal transfers for cash flow, but they
+      // are applications/redemptions for the investment series. Keep them.
+      if (
+        !isReserveFlow(transaction) &&
+        (internalIds.has(transaction.id) ||
+          isInternalCardPayment(transaction.description, transaction.category))
+      ) {
+        continue;
+      }
 
       const amount = Math.abs(transaction.amount);
       if (amount === 0) continue;
