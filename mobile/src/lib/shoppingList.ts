@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Cents } from "@/types/domain";
+import type { ReceiptItem } from "./receipts";
 import { normalizeText } from "./transactions";
 
 const STORAGE_KEY = "@fintrack:shopping-list";
@@ -254,4 +255,72 @@ export async function saveShoppingList(list: ShoppingList): Promise<void> {
   } catch {
     // Persistence is a convenience; the screen keeps working in memory.
   }
+}
+
+const RECEIPT_UNITS: Record<string, ShoppingUnit> = {
+  UN: "un",
+  UND: "un",
+  KG: "kg",
+  G: "g",
+  L: "L",
+  LT: "L",
+  ML: "ml",
+  CX: "caixa",
+  PC: "pacote",
+  PCT: "pacote",
+  BD: "bandeja",
+  BANDEJA: "bandeja",
+};
+
+function receiptUnit(unit: string): ShoppingUnit {
+  return RECEIPT_UNITS[unit.trim().toUpperCase()] ?? "un";
+}
+
+/**
+ * Applies receipt prices to the list: matching items get the real unit price,
+ * missing items are added with the purchased quantity. The user's planned
+ * quantities and checked state are preserved.
+ */
+export function mergeReceiptItems(
+  list: ShoppingList,
+  items: ReceiptItem[],
+  now: Date = new Date(),
+): { list: ShoppingList; added: number; updated: number } {
+  const stamp = now.toISOString();
+  const next = [...list.items];
+  const index = new Map(
+    next.map((item, position) => [normalizeText(item.name), position]),
+  );
+  let added = 0;
+  let updated = 0;
+
+  for (const item of items) {
+    const key = normalizeText(item.name);
+    const position = index.get(key);
+
+    if (position === undefined) {
+      index.set(key, next.length);
+      next.push(
+        createShoppingItem(
+          {
+            name: item.name,
+            quantity: item.quantity,
+            unit: receiptUnit(item.unit),
+            unitPriceCents: item.unitPriceCents,
+          },
+          now,
+        ),
+      );
+      added += 1;
+    } else {
+      next[position] = {
+        ...next[position],
+        unitPriceCents: item.unitPriceCents,
+        updatedAt: stamp,
+      };
+      updated += 1;
+    }
+  }
+
+  return { list: { items: next, updatedAt: stamp }, added, updated };
 }

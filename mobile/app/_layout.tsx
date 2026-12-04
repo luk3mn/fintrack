@@ -30,6 +30,7 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="spending" />
         <Stack.Screen name="shopping-list" />
+        <Stack.Screen name="receipt-import" />
       </Stack.Protected>
       <Stack.Protected guard={!user} redirectTo="/">
         <Stack.Screen name="(auth)" />

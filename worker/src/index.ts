@@ -3,6 +3,7 @@ import { requireUser } from "./auth";
 import { csv, type AppEnv, type Env } from "./env";
 import { connectionIdentityFromAccounts } from "./institutions";
 import { pluggy, UpstreamError } from "./pluggy";
+import { fetchReceipt, ReceiptError } from "./receipts";
 
 type Paginated = { results: Record<string, unknown>[] };
 type CursorPage = {
@@ -162,6 +163,24 @@ app.get("/transactions", async (c) => {
     page: 1,
     results,
   });
+});
+
+app.get("/receipts", async (c) => {
+  const url = c.req.query("url");
+
+  if (!url) {
+    return c.json({ error: "missing_url" }, 400);
+  }
+
+  try {
+    return c.json(await fetchReceipt(url));
+  } catch (error) {
+    if (error instanceof ReceiptError) {
+      return c.json({ error: error.code }, error.status);
+    }
+
+    throw error;
+  }
 });
 
 app.post("/refresh/:itemId", async (c) => {

@@ -15,6 +15,7 @@ import { SectionTitle } from "@/components/ui/SectionTitle";
 import { formatBRL } from "@/lib/money";
 import type { ShoppingItem, ShoppingItemInput } from "@/lib/shoppingList";
 import { useThemeColors } from "@/theme/tokens";
+import { ReceiptImportCard } from "../components/ReceiptImportCard";
 import { ShoppingItemRow } from "../components/ShoppingItemRow";
 import { ShoppingItemSheet } from "../components/ShoppingItemSheet";
 import { useShoppingList } from "../hooks/useShoppingList";
@@ -241,6 +242,10 @@ export function ShoppingListScreen() {
                 </Text>
               ) : null}
             </View>
+          </View>
+
+          <View className="pt-3">
+            <ReceiptImportCard onPress={() => router.push("/receipt-import")} />
           </View>
 
           {suggestions.length > 0 ? (

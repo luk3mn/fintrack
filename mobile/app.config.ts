@@ -207,6 +207,15 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ],
       "expo-secure-store",
       "expo-web-browser",
+      [
+        "expo-camera",
+        {
+          cameraPermission:
+            "Permita que o Fintrack use a câmera para ler o QR code do cupom fiscal.",
+          recordAudioAndroid: false,
+          barcodeScannerEnabled: true,
+        },
+      ],
     ],
     experiments: {
       typedRoutes: true,

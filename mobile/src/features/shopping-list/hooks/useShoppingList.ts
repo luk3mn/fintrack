@@ -1,3 +1,4 @@
+import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   buildDefaultList,
@@ -20,19 +21,23 @@ export function useShoppingList() {
   const [list, setList] = useState<ShoppingList | null>(null);
   const [ready, setReady] = useState(false);
 
-  useEffect(() => {
-    let active = true;
+  // Reload on focus so prices imported from a receipt (or edits made on
+  // another screen) show up when the user comes back to the list.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
 
-    loadShoppingList().then((loaded) => {
-      if (!active) return;
-      setList(loaded);
-      setReady(true);
-    });
+      loadShoppingList().then((loaded) => {
+        if (!active) return;
+        setList(loaded);
+        setReady(true);
+      });
 
-    return () => {
-      active = false;
-    };
-  }, []);
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
 
   // Persist every change after the first load. Saving the freshly loaded list
   // once is harmless and keeps this effect free of stale closures.
