@@ -65,15 +65,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="budgets"
         options={{
-          title: "Orçamentos",
-          headerShown: false,
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons
-              name="bar-chart-outline"
-              color={typeof color === "string" ? color : colors.muted}
-              size={size}
-            />
-          ),
+          href: null,
         }}
       />
       <Tabs.Screen
