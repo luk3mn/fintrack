@@ -59,14 +59,34 @@ async function fetchParaReceipt(url: string): Promise<Receipt> {
   const body = await response.text();
 
   if (!response.ok) {
+    const portalError = receiptPortalError(body);
+    const challenged =
+      /captcha/i.test(portalError ?? "") ||
+      /(captcha|cf-chl|challenge-platform|just a moment)/i.test(body);
+
+    if (challenged) {
+      throw new ReceiptFetchError(
+        "captcha_required",
+        portalError ?? "Captcha obrigatório.",
+      );
+    }
+
     throw new ReceiptFetchError(
       "portal_error",
-      receiptPortalError(body) ??
+      portalError ??
         "A SEFAZ-PA recusou a consulta. Confira o link do QR code.",
     );
   }
 
   const html = extractReceiptHtml(body);
+
+  if (
+    html &&
+    !/tabResult/i.test(html) &&
+    /(captcha|cf-chl|challenge-platform|just a moment)/i.test(html)
+  ) {
+    throw new ReceiptFetchError("captcha_required", "Captcha obrigatório.");
+  }
 
   if (!html) {
     throw new ReceiptFetchError(

@@ -24,7 +24,11 @@ const ACCESS_KEY = /^\d{44}$/;
 const PARA_HOST = /(^|\.)sefa\.pa\.gov\.br$/i;
 
 export type ReceiptErrorCode =
-  "invalid_url" | "unsupported_layout" | "upstream_error" | "portal_error";
+  | "invalid_url"
+  | "unsupported_layout"
+  | "upstream_error"
+  | "portal_error"
+  | "captcha_required";
 
 /** A failure with a message that can be shown to the user as-is. */
 export class ReceiptFetchError extends Error {
@@ -69,6 +73,32 @@ export function isReceiptUrl(value: string) {
 export function isParaReceipt(value: string) {
   try {
     return PARA_HOST.test(new URL(value.trim()).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Version 3 QR codes are challenged by Cloudflare Turnstile on the Pará
+ * portal. The captcha has to run on the portal's own domain, so the app opens
+ * the page in a WebView instead of calling the API directly.
+ */
+export function paraReceiptRequiresCaptcha(value: string) {
+  try {
+    const url = new URL(value.trim());
+
+    if (!PARA_HOST.test(url.hostname)) return false;
+
+    const params = receiptParams(url);
+    const packed = params.get("p");
+
+    if (packed) {
+      const version = packed.split("|")[1]?.trim();
+
+      if (version === "3") return true;
+    }
+
+    return params.get("nVersao")?.trim() === "3";
   } catch {
     return false;
   }
