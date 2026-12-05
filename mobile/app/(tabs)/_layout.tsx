@@ -63,12 +63,6 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="budgets"
-        options={{
-          href: null,
-        }}
-      />
-      <Tabs.Screen
         name="accounts"
         options={{
           title: "Contas",

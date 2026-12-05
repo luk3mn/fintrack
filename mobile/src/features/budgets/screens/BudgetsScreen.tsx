@@ -119,7 +119,7 @@ export function BudgetsScreen() {
         className="flex-1 bg-background"
         contentContainerStyle={{
           paddingTop: insets.top > 0 ? insets.top + 12 : TOP_PADDING,
-          paddingBottom: insets.bottom + 80,
+          paddingBottom: insets.bottom + 40,
         }}
         refreshControl={
           <RefreshControl
@@ -133,8 +133,21 @@ export function BudgetsScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View className="px-4">
-          <View className="flex-row items-center justify-between">
-            <View className="min-w-0 flex-1 pr-3">
+          <View className="flex-row items-center gap-3">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Voltar"
+              onPress={() => router.back()}
+              className="p-1 active:opacity-70"
+            >
+              <Ionicons
+                name="chevron-back"
+                size={20}
+                color={colors.foreground}
+              />
+            </Pressable>
+
+            <View className="min-w-0 flex-1">
               <Text className="text-2xl font-semibold text-foreground">
                 Orçamentos
               </Text>
