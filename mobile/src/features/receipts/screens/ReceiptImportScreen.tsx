@@ -10,14 +10,12 @@ import {
   ActivityIndicator,
   Alert,
   Linking,
-  Modal,
   Pressable,
   ScrollView,
   Text,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { ApiError } from "@/api/client";
 import { fetchReceipt } from "@/api/receipts";
 import { Button } from "@/components/ui/Button";
@@ -27,12 +25,8 @@ import { formatBRL } from "@/lib/money";
 import { recordReceipt } from "@/lib/purchaseHistory";
 import {
   extractAccessKey,
-  extractReceiptHtml,
-  isParaReceipt,
   normalizeReceiptInput,
-  paraReceiptRequiresCaptcha,
   ReceiptFetchError,
-  receiptFromHtml,
   type Receipt,
 } from "@/lib/receipts";
 import {
@@ -45,103 +39,29 @@ import { useThemeColors } from "@/theme/tokens";
 
 const TOP_PADDING = 24;
 
-/**
- * The Pará portal protects version 3 QR codes with Cloudflare Turnstile. The
- * challenge only runs on the portal's own domain, so the app loads the real
- * page in a WebView, waits for the receipt and clears the previous one first.
- */
-const CLEAR_STORED_RECEIPT = `
-  try { localStorage.removeItem("notaCompleta"); } catch (e) {}
-  true;
-`;
-
-/**
- * The Pará SPA stores the DANFE HTML in `notaCompleta` before routing to
- * `#/resumo`. Poll for it (and for the summary iframe as a fallback) and hand
- * the HTML back to React Native.
- */
-const READ_STORED_RECEIPT = `
-  (function () {
-    var sent = false;
-
-    function read() {
-      try {
-        var stored = localStorage.getItem("notaCompleta");
-        if (stored && stored.indexOf("tabResult") !== -1) return stored;
-      } catch (e) {}
-
-      try {
-        var frame = document.getElementById("nota_iframe");
-        var doc = frame && (frame.contentDocument || (frame.contentWindow && frame.contentWindow.document));
-        if (doc && doc.documentElement) {
-          var html = doc.documentElement.outerHTML || "";
-          if (html.indexOf("tabResult") !== -1) return html;
-        }
-      } catch (e) {}
-
-      return "";
-    }
-
-    function check() {
-      if (sent) return;
-      var html = read();
-      if (!html) return;
-      sent = true;
-      window.ReactNativeWebView.postMessage(
-        JSON.stringify({ kind: "receipt", html: html })
-      );
-    }
-
-    check();
-    var timer = setInterval(check, 800);
-    setTimeout(function () { clearInterval(timer); }, 180000);
-  })();
-  true;
-`;
-
-/**
- * Keeps the captcha inside the WebView. Only the state portal and the
- * challenge provider are loaded there; anything else opens in the browser.
- */
-function isChallengePage(url: string) {
-  if (
-    url.startsWith("about:") ||
-    url.startsWith("data:") ||
-    url.startsWith("blob:")
-  ) {
-    return true;
-  }
-
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-
-    return (
-      host === "sefa.pa.gov.br" ||
-      host.endsWith(".sefa.pa.gov.br") ||
-      host.endsWith(".cloudflare.com")
-    );
-  } catch {
-    return false;
-  }
-}
+const CAPTCHA_MESSAGE =
+  "Não consegui consultar este cupom do Pará. Tente novamente em alguns instantes.";
 
 function messageForError(error: unknown) {
   if (error instanceof ReceiptFetchError) {
     if (error.code === "captcha_required") {
-      return "A SEFAZ-PA pediu uma verificação de segurança. Abra o cupom novamente.";
+      return CAPTCHA_MESSAGE;
     }
 
     return error.message;
   }
 
   if (error instanceof ApiError) {
-    if (error.status === 422) {
+    if (error.code === "captcha_required") {
+      return CAPTCHA_MESSAGE;
+    }
+    if (error.code === "unsupported_layout" || error.status === 422) {
       return "Não consegui ler o layout deste cupom. O portal do seu estado ainda não é suportado.";
     }
-    if (error.status === 502) {
+    if (error.code === "upstream_error" || error.status === 502) {
       return "A SEFAZ não respondeu. Tente de novo em alguns instantes.";
     }
-    if (error.status === 400) {
+    if (error.code === "invalid_url" || error.status === 400) {
       return "Link inválido. Copie novamente o link do QR code do cupom.";
     }
     if (error.status === 401 || error.status === 403) {
@@ -172,12 +92,6 @@ export function ReceiptImportScreen() {
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | undefined>();
-  const [captcha, setCaptcha] = useState<{
-    url: string;
-    accessKey: string;
-  } | null>(null);
-  const [captchaLoading, setCaptchaLoading] = useState(false);
-  const [captchaError, setCaptchaError] = useState<string | undefined>();
 
   const finishReceipt = useCallback(async (parsed: Receipt, link: string) => {
     setReceipt(parsed);
@@ -185,54 +99,6 @@ export function ReceiptImportScreen() {
     setError(undefined);
     await recordReceipt(parsed);
   }, []);
-
-  const openCaptcha = useCallback((link: string, accessKey: string) => {
-    setError(undefined);
-    setCaptchaError(undefined);
-    setCaptchaLoading(true);
-    setCaptcha({ url: link, accessKey });
-  }, []);
-
-  const closeCaptcha = useCallback(() => {
-    setCaptcha(null);
-    setCaptchaLoading(false);
-    setCaptchaError(undefined);
-  }, []);
-
-  const handleCaptchaMessage = useCallback(
-    (event: WebViewMessageEvent) => {
-      if (!captcha) return;
-
-      let payload: { kind?: unknown; html?: unknown };
-
-      try {
-        payload = JSON.parse(event.nativeEvent.data) as typeof payload;
-      } catch {
-        return;
-      }
-
-      if (payload.kind !== "receipt" || typeof payload.html !== "string") {
-        return;
-      }
-
-      const html = extractReceiptHtml(payload.html);
-      const parsed = html
-        ? receiptFromHtml(html, captcha.url, captcha.accessKey)
-        : null;
-
-      if (!parsed) {
-        setCaptchaError(
-          "O cupom abriu, mas não consegui ler os itens. Feche e tente novamente.",
-        );
-        return;
-      }
-
-      setCaptcha(null);
-      setCaptchaLoading(false);
-      void finishReceipt(parsed, captcha.url);
-    },
-    [captcha, finishReceipt],
-  );
 
   const lookup = useCallback(
     async (value: string) => {
@@ -247,22 +113,6 @@ export function ReceiptImportScreen() {
         return;
       }
 
-      if (isParaReceipt(link)) {
-        const accessKey = extractAccessKey(link);
-
-        if (!accessKey) {
-          setError(
-            "O link do QR code não trouxe a chave da nota. Escaneie o QR novamente ou cole a chave de 44 dígitos.",
-          );
-          return;
-        }
-
-        if (paraReceiptRequiresCaptcha(link)) {
-          openCaptcha(link, accessKey);
-          return;
-        }
-      }
-
       setLoading(true);
       setError(undefined);
 
@@ -270,36 +120,23 @@ export function ReceiptImportScreen() {
         const parsed = await fetchReceipt(link);
         await finishReceipt(parsed, link);
       } catch (lookupError) {
-        if (
-          lookupError instanceof ReceiptFetchError &&
-          lookupError.code === "captcha_required" &&
-          isParaReceipt(link)
-        ) {
-          const accessKey = extractAccessKey(link);
-
-          if (accessKey) {
-            openCaptcha(link, accessKey);
-            return;
-          }
-        }
-
         setError(messageForError(lookupError));
       } finally {
         setLoading(false);
       }
     },
-    [finishReceipt, openCaptcha],
+    [finishReceipt],
   );
 
   const handleBarcodeScanned = useCallback(
     (result: BarcodeScanningResult) => {
-      if (scanLock.current || loading || captcha) return;
+      if (scanLock.current || loading) return;
       scanLock.current = true;
       void lookup(result.data).finally(() => {
         scanLock.current = false;
       });
     },
-    [captcha, loading, lookup],
+    [loading, lookup],
   );
 
   const applyToShoppingList = async () => {
@@ -330,7 +167,6 @@ export function ReceiptImportScreen() {
     setReceipt(null);
     setUrl("");
     setError(undefined);
-    setCaptcha(null);
   };
 
   const issuedAt = receipt ? formatIssuedAt(receipt.issuedAt) : null;
@@ -594,93 +430,13 @@ export function ReceiptImportScreen() {
               </View>
 
               <Text className="px-1 pt-4 text-[11px] text-muted">
-                A consulta abre o portal da SEFAZ no seu aparelho. No Pará,
-                conclua a verificação de segurança para importar o cupom.
+                A consulta é feita pelo servidor do Fintrack. Nenhum portal é
+                aberto no seu aparelho.
               </Text>
             </>
           )}
         </View>
       </ScrollView>
-
-      <Modal
-        visible={captcha !== null}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        onRequestClose={closeCaptcha}
-      >
-        <View
-          className="flex-1 bg-background"
-          style={{ paddingTop: insets.top > 0 ? insets.top : 12 }}
-        >
-          <View className="flex-row items-start gap-3 px-4 py-3">
-            <Pressable
-              onPress={closeCaptcha}
-              accessibilityRole="button"
-              accessibilityLabel="Fechar verificação"
-              className="p-1 active:opacity-70"
-            >
-              <Ionicons name="close" size={22} color={colors.foreground} />
-            </Pressable>
-            <View className="min-w-0 flex-1">
-              <Text className="text-base font-semibold text-foreground">
-                Verificação da SEFAZ-PA
-              </Text>
-              <Text className="pt-0.5 text-xs text-muted">
-                Conclua a verificação de segurança para importar o cupom.
-              </Text>
-            </View>
-            {captchaLoading ? (
-              <ActivityIndicator color={colors.primary} />
-            ) : null}
-          </View>
-
-          {captchaError ? (
-            <Text
-              className="px-4 pb-2 text-xs"
-              style={{ color: colors.danger }}
-            >
-              {captchaError}
-            </Text>
-          ) : null}
-
-          {captcha ? (
-            <View
-              className="flex-1 overflow-hidden"
-              style={{ backgroundColor: "#fff" }}
-            >
-              <WebView
-                source={{ uri: captcha.url }}
-                style={{ flex: 1 }}
-                javaScriptEnabled
-                domStorageEnabled
-                sharedCookiesEnabled
-                thirdPartyCookiesEnabled
-                injectedJavaScriptBeforeContentLoaded={CLEAR_STORED_RECEIPT}
-                injectedJavaScript={READ_STORED_RECEIPT}
-                onMessage={handleCaptchaMessage}
-                onLoadStart={() => setCaptchaLoading(true)}
-                onLoadEnd={() => setCaptchaLoading(false)}
-                onError={() => {
-                  setCaptchaLoading(false);
-                  setCaptchaError(
-                    "Não consegui abrir o portal da SEFAZ-PA. Verifique sua conexão e tente de novo.",
-                  );
-                }}
-                onShouldStartLoadWithRequest={(request) => {
-                  if (isChallengePage(request.url)) {
-                    return true;
-                  }
-
-                  void Linking.openURL(request.url).catch(() => {});
-                  return false;
-                }}
-                setSupportMultipleWindows={false}
-                mixedContentMode="never"
-              />
-            </View>
-          ) : null}
-        </View>
-      </Modal>
     </>
   );
 }

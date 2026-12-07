@@ -371,8 +371,15 @@ npm install
 npx wrangler secret put PLUGGY_CLIENT_ID
 npx wrangler secret put PLUGGY_CLIENT_SECRET
 npx wrangler secret put FIREBASE_PROJECT_ID
+# Optional: enables NFC-e imports from Pará v3 QR codes (Cloudflare Turnstile).
+npx wrangler secret put NFPARSE_API_KEY
 npx wrangler deploy
 ```
+
+> NFC-e receipts are fetched and parsed by the Worker, so the app never opens
+> the state portal. Most states work with the portal's own HTML; Pará version 3
+> QR codes are behind Cloudflare Turnstile, so they use
+> [NFParse](https://nfparse.com.br) when `NFPARSE_API_KEY` is set.
 
 ### App
 

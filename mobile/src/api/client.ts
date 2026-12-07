@@ -2,8 +2,11 @@ import { auth } from "@/config/firebase";
 import { env } from "@/config/env";
 
 export class ApiError extends Error {
-  constructor(readonly status: number) {
-    super(`api_error_${status}`);
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(code ?? `api_error_${status}`);
   }
 }
 
@@ -37,7 +40,17 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
   });
 
   if (!response.ok) {
-    throw new ApiError(response.status);
+    let code: string | undefined;
+
+    try {
+      const body = (await response.json()) as { error?: unknown };
+
+      if (typeof body.error === "string") code = body.error;
+    } catch {
+      // Not every error response carries a JSON body.
+    }
+
+    throw new ApiError(response.status, code);
   }
 
   return (await response.json()) as T;

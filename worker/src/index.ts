@@ -173,7 +173,7 @@ app.get("/receipts", async (c) => {
   }
 
   try {
-    return c.json(await fetchReceipt(url));
+    return c.json(await fetchReceipt(url, c.env.NFPARSE_API_KEY));
   } catch (error) {
     if (error instanceof ReceiptError) {
       return c.json({ error: error.code }, error.status);

@@ -6,6 +6,11 @@
  * the receipt as HTML, and most states share the same "tabResult" layout, which
  * is what this module parses. Anything else fails with `unsupported_layout`
  * instead of guessing values.
+ *
+ * Pará protects version 3 QR codes with Cloudflare Turnstile, so the portal
+ * cannot be read server-side. When `NFPARSE_API_KEY` is configured, receipts
+ * that fail the direct fetch are sent to NFParse, which returns the same data
+ * as structured JSON.
  */
 
 export type ReceiptItem = {
@@ -28,7 +33,8 @@ export type ReceiptPayload = {
 type ReceiptErrorCode =
   | "invalid_url"
   | "upstream_error"
-  | "unsupported_layout";
+  | "unsupported_layout"
+  | "captcha_required";
 
 export class ReceiptError extends Error {
   constructor(
@@ -41,6 +47,8 @@ export class ReceiptError extends Error {
 
 const ACCESS_KEY = /^\d{44}$/;
 const ALLOWED_HOST = /(^|\.)gov\.br$/i;
+const PARA_HOST = /(^|\.)sefa\.pa\.gov\.br$/i;
+const NFPARSE_URL = "https://nfparse.com.br/api/parse";
 const REQUEST_TIMEOUT_MS = 20_000;
 
 const ENTITIES: Record<string, string> = {
@@ -123,12 +131,36 @@ function parseQuantity(raw: string | null) {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-/** The access key is the first segment of the `p` query parameter. */
+/**
+ * The access key is the first segment of the `p` query parameter, or the
+ * `chNFe` field used by the Pará SPA (which keeps it in the hash route).
+ */
 export function accessKeyFromUrl(url: URL) {
-  const parameter = url.searchParams.get("p");
-  const candidate = parameter?.split("|")[0]?.trim();
+  const candidates: (string | null | undefined)[] = [
+    url.searchParams.get("p")?.split("|")[0],
+    url.searchParams.get("chNFe"),
+  ];
 
-  return candidate && ACCESS_KEY.test(candidate) ? candidate : null;
+  const hashQuery = url.hash.includes("?")
+    ? url.hash.slice(url.hash.indexOf("?") + 1)
+    : "";
+
+  if (hashQuery) {
+    const hashParams = new URLSearchParams(hashQuery);
+
+    candidates.push(
+      hashParams.get("p")?.split("|")[0],
+      hashParams.get("chNFe"),
+    );
+  }
+
+  for (const candidate of candidates) {
+    const value = candidate?.trim();
+
+    if (value && ACCESS_KEY.test(value)) return value;
+  }
+
+  return null;
 }
 
 function parseItems(html: string): ReceiptItem[] {
@@ -255,28 +287,10 @@ export function parseReceiptHtml(
   };
 }
 
-export async function fetchReceipt(rawUrl: string): Promise<ReceiptPayload> {
-  let url: URL;
-
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    throw new ReceiptError("invalid_url", 400);
-  }
-
-  if (
-    (url.protocol !== "https:" && url.protocol !== "http:") ||
-    !ALLOWED_HOST.test(url.hostname)
-  ) {
-    throw new ReceiptError("invalid_url", 400);
-  }
-
-  const accessKey = accessKeyFromUrl(url);
-
-  if (!accessKey) {
-    throw new ReceiptError("invalid_url", 400);
-  }
-
+async function fetchDirect(
+  url: URL,
+  accessKey: string,
+): Promise<ReceiptPayload> {
   let response: Response;
 
   try {
@@ -303,4 +317,237 @@ export async function fetchReceipt(rawUrl: string): Promise<ReceiptPayload> {
   }
 
   return parseReceiptHtml(await response.text(), url.href, accessKey);
+}
+
+/** Reads a JSON amount in reais (number or `1.234,56` string) as cents. */
+function amountToCents(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0
+      ? Math.round(value * 100)
+      : null;
+  }
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+
+    if (!trimmed) return null;
+
+    const normalized = trimmed.includes(",")
+      ? trimmed.replace(/\./g, "").replace(",", ".")
+      : trimmed;
+    const parsed = Number(normalized.replace(/[^\d.-]/g, ""));
+
+    return Number.isFinite(parsed) && parsed >= 0
+      ? Math.round(parsed * 100)
+      : null;
+  }
+
+  return null;
+}
+
+function positiveNumber(value: unknown) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }
+
+  if (typeof value === "string") {
+    const parsed = Number(value.trim().replace(",", "."));
+
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+
+  return null;
+}
+
+type NfParseResponse = {
+  ok?: boolean;
+  invoice?: Record<string, unknown> | null;
+  items?: unknown;
+};
+
+function receiptFromNfParse(
+  payload: NfParseResponse,
+  sourceUrl: string,
+  accessKey: string,
+): ReceiptPayload {
+  if (!payload || payload.ok === false) {
+    throw new ReceiptError("unsupported_layout", 422);
+  }
+
+  const invoice = payload.invoice ?? {};
+  const rawItems = Array.isArray(payload.items) ? payload.items : [];
+  const items: ReceiptItem[] = [];
+
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== "object") continue;
+
+    const item = raw as Record<string, unknown>;
+    const name = typeof item.name === "string" ? item.name.trim() : "";
+    const quantity =
+      positiveNumber(item.qty) ?? positiveNumber(item.quantity);
+
+    if (!name || quantity === null) continue;
+
+    const unit =
+      typeof item.unit === "string" && item.unit.trim()
+        ? item.unit.trim().slice(0, 12)
+        : "UN";
+    const unitPriceCents = amountToCents(item.unit_price);
+    const totalCents = amountToCents(item.total_price);
+
+    if (unitPriceCents === null && totalCents === null) continue;
+
+    const resolvedTotal =
+      totalCents ?? Math.round(quantity * (unitPriceCents as number));
+    const resolvedUnit =
+      unitPriceCents ??
+      Math.round(resolvedTotal / Math.max(quantity, 0.001));
+
+    items.push({
+      name,
+      quantity,
+      unit,
+      unitPriceCents: resolvedUnit,
+      totalCents: resolvedTotal,
+    });
+  }
+
+  if (items.length === 0) {
+    throw new ReceiptError("unsupported_layout", 422);
+  }
+
+  const itemsTotal = items.reduce((sum, item) => sum + item.totalCents, 0);
+  const totalCents = amountToCents(invoice.total_amount) ?? itemsTotal;
+  const merchant =
+    (typeof invoice.store_fantasy === "string" &&
+      invoice.store_fantasy.trim()) ||
+    (typeof invoice.store_name === "string" && invoice.store_name.trim()) ||
+    null;
+  const issuedAt =
+    typeof invoice.issued_at === "string"
+      ? invoice.issued_at.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? null
+      : null;
+
+  return {
+    accessKey,
+    merchant,
+    issuedAt,
+    totalCents,
+    items,
+    sourceUrl,
+  };
+}
+
+async function fetchNfParse(
+  url: URL,
+  accessKey: string,
+  apiKey: string,
+): Promise<ReceiptPayload> {
+  let response: Response;
+
+  try {
+    response = await fetch(NFPARSE_URL, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify({ url: url.href }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw new ReceiptError("upstream_error", 502);
+  }
+
+  if (!response.ok) {
+    throw new ReceiptError("upstream_error", 502);
+  }
+
+  let payload: NfParseResponse;
+
+  try {
+    payload = (await response.json()) as NfParseResponse;
+  } catch {
+    throw new ReceiptError("unsupported_layout", 422);
+  }
+
+  return receiptFromNfParse(payload, url.href, accessKey);
+}
+
+export async function fetchReceipt(
+  rawUrl: string,
+  apiKey?: string,
+): Promise<ReceiptPayload> {
+  let url: URL;
+
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new ReceiptError("invalid_url", 400);
+  }
+
+  if (
+    (url.protocol !== "https:" && url.protocol !== "http:") ||
+    !ALLOWED_HOST.test(url.hostname)
+  ) {
+    throw new ReceiptError("invalid_url", 400);
+  }
+
+  const accessKey = accessKeyFromUrl(url);
+
+  if (!accessKey) {
+    throw new ReceiptError("invalid_url", 400);
+  }
+
+  const isPara = PARA_HOST.test(url.hostname);
+
+  // Pará's portal is a SPA behind Cloudflare Turnstile, so the direct fetch
+  // is known to fail for version 3. Try the provider first to avoid a timeout.
+  if (isPara && apiKey) {
+    let providerError: ReceiptError | null = null;
+
+    try {
+      return await fetchNfParse(url, accessKey, apiKey);
+    } catch (error) {
+      if (!(error instanceof ReceiptError)) throw error;
+      providerError = error;
+    }
+
+    try {
+      return await fetchDirect(url, accessKey);
+    } catch (error) {
+      if (!(error instanceof ReceiptError)) throw error;
+      throw providerError;
+    }
+  }
+
+  let directError: ReceiptError | null = null;
+
+  try {
+    return await fetchDirect(url, accessKey);
+  } catch (error) {
+    if (!(error instanceof ReceiptError)) throw error;
+    directError = error;
+  }
+
+  if (apiKey) {
+    try {
+      return await fetchNfParse(url, accessKey, apiKey);
+    } catch (error) {
+      if (!(error instanceof ReceiptError)) throw error;
+
+      // Keep the portal error when the provider itself is unreachable: it is
+      // usually more actionable than a generic provider failure.
+      if (error.code === "upstream_error" && directError) throw directError;
+      throw error;
+    }
+  }
+
+  // Without the provider, Pará's version 3 QR code cannot be read server-side.
+  if (isPara && directError?.code === "unsupported_layout") {
+    throw new ReceiptError("captcha_required", 422);
+  }
+
+  throw directError ?? new ReceiptError("unsupported_layout", 422);
 }

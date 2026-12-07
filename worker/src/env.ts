@@ -4,6 +4,8 @@ export type Env = {
   PLUGGY_ITEM_IDS: string;
   FIREBASE_PROJECT_ID: string;
   ALLOWED_UIDS: string;
+  /** Optional NFParse key used to read receipts behind a captcha (Pará v3). */
+  NFPARSE_API_KEY?: string;
 };
 
 export type Variables = {

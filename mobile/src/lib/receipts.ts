@@ -1,5 +1,4 @@
 import type { Cents } from "@/types/domain";
-import { parseReceiptHtml } from "./receiptHtml";
 
 export type ReceiptItem = {
   name: string;
@@ -21,7 +20,6 @@ export type Receipt = {
 };
 
 const ACCESS_KEY = /^\d{44}$/;
-const PARA_HOST = /(^|\.)sefa\.pa\.gov\.br$/i;
 
 export type ReceiptErrorCode =
   | "invalid_url"
@@ -64,41 +62,6 @@ export function isReceiptUrl(value: string) {
       (url.protocol === "https:" || url.protocol === "http:") &&
       /(^|\.)gov\.br$/i.test(url.hostname)
     );
-  } catch {
-    return false;
-  }
-}
-
-/** The Pará portal is a SPA and blocks requests from outside Brazil. */
-export function isParaReceipt(value: string) {
-  try {
-    return PARA_HOST.test(new URL(value.trim()).hostname);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Version 3 QR codes are challenged by Cloudflare Turnstile on the Pará
- * portal. The captcha has to run on the portal's own domain, so the app opens
- * the page in a WebView instead of calling the API directly.
- */
-export function paraReceiptRequiresCaptcha(value: string) {
-  try {
-    const url = new URL(value.trim());
-
-    if (!PARA_HOST.test(url.hostname)) return false;
-
-    const params = receiptParams(url);
-    const packed = params.get("p");
-
-    if (packed) {
-      const version = packed.split("|")[1]?.trim();
-
-      if (version === "3") return true;
-    }
-
-    return params.get("nVersao")?.trim() === "3";
   } catch {
     return false;
   }
@@ -147,135 +110,6 @@ export function normalizeReceiptInput(value: string) {
   }
 
   return null;
-}
-
-/**
- * Builds the request for the Pará portal API. The QR can carry either the
- * packed `p` parameter or the individual fields the SPA forwards.
- */
-export function paraReceiptRequest(value: string) {
-  let url: URL;
-
-  try {
-    url = new URL(value.trim());
-  } catch {
-    return null;
-  }
-
-  if (!PARA_HOST.test(url.hostname)) return null;
-
-  const accessKey = extractAccessKey(value);
-
-  if (!accessKey) return null;
-
-  const params = receiptParams(url);
-  const packed = params.get("p");
-
-  if (packed) {
-    const [key, version, environment, ...rest] = packed.split("|");
-    const fill = (name: string, candidate: string | undefined) => {
-      if (candidate && !params.get(name)) params.set(name, candidate);
-    };
-
-    fill("chNFe", key);
-    fill("nVersao", version);
-    fill("tpAmb", environment);
-
-    if (version === "2") {
-      fill("cIdToken", rest[0]);
-      fill("cHashQRCode", rest[1]);
-    } else if (version === "3" && rest.length > 0) {
-      fill("diaEmissao", rest[0]);
-      fill("vNF", rest[1]);
-      fill("valorTotalNfce", rest[1]);
-      fill("digestNfce", rest[6]);
-    }
-  }
-
-  if (!params.get("chNFe")) params.set("chNFe", accessKey);
-
-  return {
-    accessKey,
-    apiUrl: `https://app.sefa.pa.gov.br/consulta-nfce-api/api/extranet/qrcode?${params.toString()}`,
-  };
-}
-
-/**
- * The API answers with the DANFE HTML, sometimes JSON encoded. Returns the
- * HTML document or `null` when the response is not a receipt.
- */ export function extractReceiptHtml(text: string) {
-  const trimmed = text.trim();
-
-  if (!trimmed) return null;
-  if (trimmed.startsWith("<")) return trimmed;
-
-  try {
-    const parsed = JSON.parse(trimmed) as unknown;
-
-    if (typeof parsed === "string") {
-      return parsed.trim().startsWith("<") ? parsed : null;
-    }
-
-    let best: string | null = null;
-
-    const walk = (value: unknown) => {
-      if (typeof value === "string") {
-        if (value.includes("<") && value.length > (best?.length ?? 0)) {
-          best = value;
-        }
-      } else if (value && typeof value === "object") {
-        Object.values(value).forEach(walk);
-      }
-    };
-
-    walk(parsed);
-
-    return best;
-  } catch {
-    return null;
-  }
-}
-
-/** Reads the error message the portal returns in its JSON response. */
-export function receiptPortalError(text: string) {
-  try {
-    const parsed = JSON.parse(text.trim()) as Record<string, unknown>;
-    const errors = parsed.erros;
-
-    if (errors && typeof errors === "object") {
-      const messages = Object.values(errors).filter(
-        (value): value is string => typeof value === "string" && !!value.trim(),
-      );
-
-      if (messages.length > 0) return messages.join(" ");
-    }
-
-    if (typeof parsed.mensagemDeErro === "string" && parsed.mensagemDeErro) {
-      return parsed.mensagemDeErro;
-    }
-  } catch {
-    // Not JSON; no structured message.
-  }
-
-  return null;
-}
-
-/** Builds a validated receipt from parsed DANFE HTML. */
-export function receiptFromHtml(
-  html: string,
-  sourceUrl: string,
-  accessKey: string,
-): Receipt | null {
-  const parsed = parseReceiptHtml(html);
-
-  if (!parsed) return null;
-
-  return {
-    ...parsed,
-    accessKey,
-    sourceUrl,
-    importedAt: new Date().toISOString(),
-  };
 }
 
 function isCents(value: unknown): value is Cents {
