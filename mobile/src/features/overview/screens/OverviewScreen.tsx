@@ -22,6 +22,7 @@ import { IncomeBreakdownSheet } from "../components/IncomeBreakdownSheet";
 import { MetricCard } from "../components/MetricCard";
 import { MonthPicker } from "../components/MonthPicker";
 import { OverviewHeader } from "../components/OverviewHeader";
+import { PlanningSection } from "../components/PlanningSection";
 import { SectionHeader } from "../components/SectionHeader";
 import { useOverview } from "../hooks/useOverview";
 
@@ -197,6 +198,14 @@ export function OverviewScreen() {
 
           <View className="pt-2">
             <BudgetSection />
+          </View>
+
+          <View className="pt-6">
+            <SectionHeader title="Planejamento" />
+          </View>
+
+          <View className="pt-2">
+            <PlanningSection />
           </View>
 
           <Pressable
